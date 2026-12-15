@@ -132,6 +132,7 @@ if(SYNAPSE_BUILD_TESTS)
         tests/EditorTests.cpp
         tests/ProjectAnalyzerTests.cpp
         tests/AxAndCliTests.cpp
+        tests/DiffGitAndGitHubTests.cpp
     )
 
     target_link_libraries(synapse_tests PRIVATE
