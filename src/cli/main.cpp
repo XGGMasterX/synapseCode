@@ -4,6 +4,9 @@
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/events/EventBus.hpp"
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
+#include "synapse/core/git/GitCliService.hpp"
+#include "synapse/core/github/GhCliGitHubService.hpp"
+#include "synapse/core/process/PosixProcessRunner.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
 #include "synapse/core/project/ProjectAnalyzerRegistry.hpp"
@@ -17,6 +20,10 @@
 int main(int argc, char** argv) {
     synapse::core::events::EventBus eventBus;
     synapse::core::filesystem::LocalFileSystem fileSystem;
+    synapse::core::process::PosixProcessRunner processRunner;
+    synapse::core::git::GitCliService gitService(processRunner, &eventBus);
+    synapse::core::github::GhCliGitHubService githubService(processRunner);
+
     synapse::core::project::ProjectAnalyzerRegistry analyzerRegistry;
     analyzerRegistry.registerAnalyzer(std::make_unique<synapse::core::project::CMakeProjectAnalyzer>(fileSystem));
     analyzerRegistry.registerAnalyzer(std::make_unique<synapse::core::project::GradleProjectAnalyzer>(fileSystem));
@@ -24,7 +31,14 @@ int main(int argc, char** argv) {
     synapse::core::project::WorkspaceService workspaceService(fileSystem, analyzerRegistry, &eventBus);
     synapse::core::editor::EditorService editorService(fileSystem, &eventBus);
     synapse::core::ax::AgentToolRegistry toolRegistry(&eventBus);
-    synapse::core::ax::registerBuiltInAgentTools(toolRegistry, fileSystem, workspaceService, &editorService);
+    synapse::core::ax::registerBuiltInAgentTools(
+        toolRegistry,
+        fileSystem,
+        workspaceService,
+        &editorService,
+        nullptr,
+        &gitService,
+        &githubService);
 
     synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry);
 

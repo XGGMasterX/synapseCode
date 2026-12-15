@@ -264,14 +264,18 @@ public:
     CodeWriteTool(
         const filesystem::IFileSystem& fileSystem,
         project::WorkspaceService& workspace,
-        editor::EditorService* editorService)
-        : fileSystem_(fileSystem), workspace_(workspace), editorService_(editorService) {}
+        editor::EditorService* editorService,
+        diff::AgentChangeReviewService* reviewService)
+        : fileSystem_(fileSystem),
+          workspace_(workspace),
+          editorService_(editorService),
+          reviewService_(reviewService) {}
 
     AgentToolSpec spec() const override {
         return AgentToolSpec{
             "code.write",
             "code",
-            "Write or create a source or configuration file",
+            "Write or stage a source or configuration file change",
             {
                 {"type", "object"},
                 {"required", {"path", "content"}},
@@ -290,8 +294,24 @@ public:
         }
         const auto resolved = resolveWorkspacePath(workspace_, args["path"].get<std::string>());
         const std::string content = args["content"].get<std::string>();
+        const std::string baseContent = fileSystem_.readText(resolved).value_or("");
+
+        if (reviewService_ != nullptr && fileSystem_.exists(resolved)) {
+            reviewService_->stageAgentChange(resolved, baseContent, content, "code.write");
+            if (editorService_ != nullptr) {
+                editorService_->openFile(resolved);
+            }
+            return AgentResult::success({
+                {"path", resolved.generic_string()},
+                {"stagedForReview", true},
+            });
+        }
+
         if (!fileSystem_.writeText(resolved, content)) {
             return AgentResult::failure("Failed to write file: " + resolved.string());
+        }
+        if (reviewService_ != nullptr) {
+            reviewService_->stageAgentChange(resolved, "", content, "code.write");
         }
         if (editorService_ != nullptr) {
             editorService_->reloadFile(resolved);
@@ -300,6 +320,7 @@ public:
         return AgentResult::success({
             {"path", resolved.generic_string()},
             {"bytesWritten", content.size()},
+            {"stagedForReview", reviewService_ != nullptr},
         });
     }
 
@@ -307,6 +328,7 @@ private:
     const filesystem::IFileSystem& fileSystem_;
     project::WorkspaceService& workspace_;
     editor::EditorService* editorService_{nullptr};
+    diff::AgentChangeReviewService* reviewService_{nullptr};
 };
 
 class CodePatchTool final : public IAgentTool {
@@ -314,14 +336,18 @@ public:
     CodePatchTool(
         const filesystem::IFileSystem& fileSystem,
         project::WorkspaceService& workspace,
-        editor::EditorService* editorService)
-        : fileSystem_(fileSystem), workspace_(workspace), editorService_(editorService) {}
+        editor::EditorService* editorService,
+        diff::AgentChangeReviewService* reviewService)
+        : fileSystem_(fileSystem),
+          workspace_(workspace),
+          editorService_(editorService),
+          reviewService_(reviewService) {}
 
     AgentToolSpec spec() const override {
         return AgentToolSpec{
             "code.patch",
             "code",
-            "Apply a targeted text replacement inside an existing file",
+            "Apply or stage a targeted text replacement inside an existing file",
             {
                 {"type", "object"},
                 {"required", {"path", "oldText", "newText"}},
@@ -344,6 +370,33 @@ public:
         const auto resolved = resolveWorkspacePath(workspace_, args["path"].get<std::string>());
         const std::string oldText = args["oldText"].get<std::string>();
         const std::string newText = args["newText"].get<std::string>();
+
+        if (reviewService_ != nullptr) {
+            std::string sourceContent;
+            if (const auto* pending = reviewService_->getReview(resolved); pending != nullptr) {
+                sourceContent = pending->proposedContent;
+            } else {
+                const auto diskText = fileSystem_.readText(resolved);
+                if (!diskText.has_value()) {
+                    return AgentResult::failure("Unable to read file: " + resolved.string());
+                }
+                sourceContent = *diskText;
+            }
+            const std::size_t pos = sourceContent.find(oldText);
+            if (pos == std::string::npos) {
+                return AgentResult::failure("Target text not found in file: " + resolved.string());
+            }
+            std::string updated = sourceContent;
+            updated.replace(pos, oldText.size(), newText);
+            reviewService_->stageAgentChange(resolved, sourceContent, updated, "code.patch");
+            if (editorService_ != nullptr) {
+                editorService_->openFile(resolved);
+            }
+            return AgentResult::success({
+                {"path", resolved.generic_string()},
+                {"stagedForReview", true},
+            });
+        }
 
         if (editorService_ != nullptr) {
             if (!editorService_->patchFile(resolved, oldText, newText)) {
@@ -375,6 +428,7 @@ private:
     const filesystem::IFileSystem& fileSystem_;
     project::WorkspaceService& workspace_;
     editor::EditorService* editorService_{nullptr};
+    diff::AgentChangeReviewService* reviewService_{nullptr};
 };
 
 class CodeSearchTool final : public IAgentTool {
@@ -456,6 +510,155 @@ private:
     project::WorkspaceService& workspace_;
 };
 
+class GitStatusTool final : public IAgentTool {
+public:
+    GitStatusTool(project::WorkspaceService& workspace, git::IGitService& gitService)
+        : workspace_(workspace), gitService_(gitService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "git.status",
+            "git",
+            "Return Git repository status, branch, and changed files",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        if (workspace_.rootPath().empty()) {
+            return AgentResult::failure("No active workspace");
+        }
+        return AgentResult::success(gitService_.refresh(workspace_.rootPath()).toJson());
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+    git::IGitService& gitService_;
+};
+
+class GitDiffTool final : public IAgentTool {
+public:
+    GitDiffTool(project::WorkspaceService& workspace, git::IGitService& gitService)
+        : workspace_(workspace), gitService_(gitService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "git.diff",
+            "git",
+            "Return Git unified diff for a file path",
+            {
+                {"type", "object"},
+                {"required", {"path"}},
+                {"properties", {
+                    {"path", {{"type", "string"}}},
+                    {"staged", {{"type", "boolean"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("path") || !args["path"].is_string()) {
+            return AgentResult::failure("Parameter 'path' is required");
+        }
+        const bool staged = args.value("staged", false);
+        const std::string diffText = gitService_.fileDiff(
+            workspace_.rootPath(),
+            args["path"].get<std::string>(),
+            staged);
+        return AgentResult::success({{"path", args["path"]}, {"staged", staged}, {"diff", diffText}});
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+    git::IGitService& gitService_;
+};
+
+class GitBranchesTool final : public IAgentTool {
+public:
+    GitBranchesTool(project::WorkspaceService& workspace, git::IGitService& gitService)
+        : workspace_(workspace), gitService_(gitService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "git.branches",
+            "git",
+            "List local Git branches and upstream tracking",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& b : gitService_.listBranches(workspace_.rootPath())) {
+            arr.push_back({
+                {"name", b.name},
+                {"current", b.isCurrent},
+                {"upstream", b.upstream},
+            });
+        }
+        return AgentResult::success({{"branches", arr}});
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+    git::IGitService& gitService_;
+};
+
+class GitHubPrsTool final : public IAgentTool {
+public:
+    GitHubPrsTool(project::WorkspaceService& workspace, github::IGitHubService& githubService)
+        : workspace_(workspace), githubService_(githubService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "github.prs",
+            "github",
+            "List open GitHub pull requests for the active repository",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& pr : githubService_.listPullRequests(workspace_.rootPath())) {
+            arr.push_back(pr.toJson());
+        }
+        return AgentResult::success({{"pullRequests", arr}});
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+    github::IGitHubService& githubService_;
+};
+
+class GitHubIssuesTool final : public IAgentTool {
+public:
+    GitHubIssuesTool(project::WorkspaceService& workspace, github::IGitHubService& githubService)
+        : workspace_(workspace), githubService_(githubService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "github.issues",
+            "github",
+            "List open GitHub issues for the active repository",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& issue : githubService_.listIssues(workspace_.rootPath())) {
+            arr.push_back(issue.toJson());
+        }
+        return AgentResult::success({{"issues", arr}});
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+    github::IGitHubService& githubService_;
+};
+
 class AxManifestTool final : public IAgentTool {
 public:
     explicit AxManifestTool(const AgentToolRegistry& registry)
@@ -484,15 +687,27 @@ void registerBuiltInAgentTools(
     AgentToolRegistry& registry,
     const filesystem::IFileSystem& fileSystem,
     project::WorkspaceService& workspaceService,
-    editor::EditorService* editorService) {
+    editor::EditorService* editorService,
+    diff::AgentChangeReviewService* reviewService,
+    git::IGitService* gitService,
+    github::IGitHubService* githubService) {
     registry.registerTool(std::make_unique<ProjectInspectTool>(workspaceService));
     registry.registerTool(std::make_unique<ProjectTreeTool>(fileSystem, workspaceService));
     registry.registerTool(std::make_unique<ConfigGetTool>(workspaceService));
     registry.registerTool(std::make_unique<ConfigSetTool>(workspaceService));
     registry.registerTool(std::make_unique<CodeReadTool>(fileSystem, workspaceService));
-    registry.registerTool(std::make_unique<CodeWriteTool>(fileSystem, workspaceService, editorService));
-    registry.registerTool(std::make_unique<CodePatchTool>(fileSystem, workspaceService, editorService));
+    registry.registerTool(std::make_unique<CodeWriteTool>(fileSystem, workspaceService, editorService, reviewService));
+    registry.registerTool(std::make_unique<CodePatchTool>(fileSystem, workspaceService, editorService, reviewService));
     registry.registerTool(std::make_unique<CodeSearchTool>(fileSystem, workspaceService));
+    if (gitService != nullptr) {
+        registry.registerTool(std::make_unique<GitStatusTool>(workspaceService, *gitService));
+        registry.registerTool(std::make_unique<GitDiffTool>(workspaceService, *gitService));
+        registry.registerTool(std::make_unique<GitBranchesTool>(workspaceService, *gitService));
+    }
+    if (githubService != nullptr) {
+        registry.registerTool(std::make_unique<GitHubPrsTool>(workspaceService, *githubService));
+        registry.registerTool(std::make_unique<GitHubIssuesTool>(workspaceService, *githubService));
+    }
     registry.registerTool(std::make_unique<AxManifestTool>(registry));
 }
 
