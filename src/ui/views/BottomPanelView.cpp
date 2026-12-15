@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <imgui_stdlib.h>
+#include <sstream>
 
 namespace synapse::ui::views {
 
@@ -82,6 +83,27 @@ void BottomPanelView::render(const ImVec2& size) {
     const auto& p = theme_.palette();
     const auto buildStatus = buildService_.status();
 
+    auto buildActiveTabText = [&]() -> std::string {
+        if (activeTab_ == 0) {
+            return buildService_.outputLog();
+        }
+        if (activeTab_ == 1) {
+            std::ostringstream ss;
+            for (const auto& entry : consoleLog_) {
+                ss << "> " << entry.command << "\n" << entry.output;
+                if (!entry.output.empty() && entry.output.back() != '\n') {
+                    ss << "\n";
+                }
+            }
+            return ss.str();
+        }
+        std::ostringstream ss;
+        for (const auto& rec : toolRegistry_.history()) {
+            ss << "[" << (rec.result.ok ? "ok" : "err") << "] " << rec.toolName << "\n";
+        }
+        return ss.str();
+    };
+
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     if (ImGui::BeginChild(
@@ -113,9 +135,17 @@ void BottomPanelView::render(const ImVec2& size) {
         float rightCursor = w - rightBtnW - 6.0f;
         if (activeTab_ == 0 && buildStatus.running) {
             ImGui::SameLine();
-            ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX(), rightCursor - rightBtnW - 4.0f), 3.0f));
+            ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX(), rightCursor - 2.0f * (rightBtnW + 4.0f)), 3.0f));
             if (boxes_.boxButton(i18n_.translate("build.stop") + "##StopBottom", ImVec2(rightBtnW, 22.0f), true)) {
                 buildService_.stop();
+            }
+        }
+        ImGui::SameLine();
+        ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX(), rightCursor - (rightBtnW + 4.0f)), 3.0f));
+        if (boxes_.boxButton(i18n_.translate("panel.copy") + "##CopyBottom", ImVec2(rightBtnW, 22.0f), false)) {
+            const std::string textToCopy = buildActiveTabText();
+            if (!textToCopy.empty()) {
+                ImGui::SetClipboardText(textToCopy.c_str());
             }
         }
         ImGui::SameLine();
@@ -134,47 +164,35 @@ void BottomPanelView::render(const ImVec2& size) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    if (activeTab_ == 0) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
-        if (ImGui::BeginChild("##BuildLogScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None)) {
-            if (theme_.codeFont() != nullptr) {
-                ImGui::PushFont(theme_.codeFont());
-            }
-            const std::string log = buildService_.outputLog();
-            if (log.empty()) {
-                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.empty_output").c_str());
-            } else {
-                ImGui::TextUnformatted(log.c_str());
-                if (buildStatus.running && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 24.0f) {
-                    ImGui::SetScrollHereY(1.0f);
-                }
-            }
-            if (theme_.codeFont() != nullptr) {
-                ImGui::PopFont();
-            }
+    auto renderSelectableLog = [&](const char* widgetId, std::string content, const ImVec2& areaSize) {
+        if (theme_.codeFont() != nullptr) {
+            ImGui::PushFont(theme_.codeFont());
         }
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, p.boxBg);
+        ImGui::PushStyleColor(ImGuiCol_Text, p.textPrimary);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 6.0f));
+        ImGui::InputTextMultiline(
+            widgetId,
+            &content,
+            areaSize,
+            ImGuiInputTextFlags_ReadOnly);
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
+        if (theme_.codeFont() != nullptr) {
+            ImGui::PopFont();
+        }
+    };
+
+    if (activeTab_ == 0) {
+        std::string log = buildService_.outputLog();
+        if (log.empty()) {
+            log = i18n_.translate("build.empty_output");
+        }
+        renderSelectableLog("##BuildSelectableLog", std::move(log), ImGui::GetContentRegionAvail());
     } else if (activeTab_ == 1) {
         const float logH = std::max(ImGui::GetContentRegionAvail().y - 34.0f, 40.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
-        if (ImGui::BeginChild("##CliLogScroll", ImVec2(0.0f, logH), ImGuiChildFlags_None)) {
-            if (theme_.codeFont() != nullptr) {
-                ImGui::PushFont(theme_.codeFont());
-            }
-            for (const auto& entry : consoleLog_) {
-                ImGui::TextColored(p.textSecondary, "> %s", entry.command.c_str());
-                ImGui::TextColored(
-                    entry.ok ? p.textPrimary : p.statusError,
-                    "%s",
-                    entry.output.c_str());
-            }
-            if (theme_.codeFont() != nullptr) {
-                ImGui::PopFont();
-            }
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
+        renderSelectableLog("##CliSelectableLog", buildActiveTabText(), ImVec2(-1.0f, logH));
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
         if (ImGui::BeginChild(
@@ -208,24 +226,7 @@ void BottomPanelView::render(const ImVec2& size) {
         ImGui::EndChild();
         ImGui::PopStyleColor();
     } else {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
-        if (ImGui::BeginChild("##AxHistoryScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None)) {
-            if (theme_.codeFont() != nullptr) {
-                ImGui::PushFont(theme_.codeFont());
-            }
-            for (const auto& rec : toolRegistry_.history()) {
-                ImGui::TextColored(
-                    rec.result.ok ? p.textSecondary : p.statusError,
-                    "[%s] %s",
-                    rec.result.ok ? "ok" : "err",
-                    rec.toolName.c_str());
-            }
-            if (theme_.codeFont() != nullptr) {
-                ImGui::PopFont();
-            }
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
+        renderSelectableLog("##OutputSelectableLog", buildActiveTabText(), ImGui::GetContentRegionAvail());
     }
 
     boxes_.endBox();
