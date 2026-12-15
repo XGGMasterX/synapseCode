@@ -24,6 +24,16 @@ struct BoxPalette {
     ImVec4 statusWarn{0.780f, 0.604f, 0.322f, 1.0f};
     ImVec4 statusError{0.769f, 0.388f, 0.420f, 1.0f};
 
+    ImVec4 agentPending{0.627f, 0.510f, 0.812f, 1.0f};
+    ImVec4 gitCreated{0.408f, 0.639f, 0.467f, 1.0f};
+    ImVec4 gitModified{0.812f, 0.576f, 0.353f, 1.0f};
+    ImVec4 gitDeleted{0.780f, 0.404f, 0.435f, 1.0f};
+
+    ImVec4 diffRemovedBg{0.780f, 0.345f, 0.384f, 0.16f};
+    ImVec4 diffRemovedKeepBg{0.780f, 0.345f, 0.384f, 0.07f};
+    ImVec4 diffAddedBg{0.365f, 0.639f, 0.443f, 0.16f};
+    ImVec4 diffStruckBg{0.145f, 0.145f, 0.161f, 0.70f};
+
     ImVec4 textPrimary{0.835f, 0.843f, 0.863f, 1.0f};
     ImVec4 textSecondary{0.600f, 0.616f, 0.655f, 1.0f};
     ImVec4 textMuted{0.427f, 0.443f, 0.486f, 1.0f};

@@ -236,6 +236,14 @@ bool BoxWidgets::boxActivityButton(
             draw->AddLine(ImVec2(cx + 2.0f, cy + 2.0f), ImVec2(cx + 7.0f, cy + 7.0f), col, 1.8f);
             break;
         }
+        case ActivityIcon::SourceControl: {
+            draw->AddCircle(ImVec2(cx - 4.5f, cy - 5.0f), 2.3f, col, 12, 1.4f);
+            draw->AddCircle(ImVec2(cx - 4.5f, cy + 5.0f), 2.3f, col, 12, 1.4f);
+            draw->AddCircle(ImVec2(cx + 4.5f, cy - 1.5f), 2.3f, col, 12, 1.4f);
+            draw->AddLine(ImVec2(cx - 4.5f, cy - 2.7f), ImVec2(cx - 4.5f, cy + 2.7f), col, 1.4f);
+            draw->AddLine(ImVec2(cx - 2.2f, cy + 3.5f), ImVec2(cx + 3.0f, cy + 0.5f), col, 1.4f);
+            break;
+        }
         case ActivityIcon::Project: {
             draw->AddRect(ImVec2(cx - 7.0f, cy - 7.0f), ImVec2(cx - 1.0f, cy - 1.0f), col, 1.0f, 0, 1.3f);
             draw->AddRect(ImVec2(cx + 1.0f, cy - 7.0f), ImVec2(cx + 7.0f, cy - 1.0f), col, 1.0f, 0, 1.3f);
@@ -317,12 +325,13 @@ bool BoxWidgets::boxTab(
     const std::string& label,
     bool active,
     bool dirty,
-    bool* closeRequested) const {
+    bool* closeRequested,
+    bool agentPending) const {
     const auto& p = theme_.palette();
     const ImVec2 textSize = ImGui::CalcTextSize(label.c_str());
     const float closeAreaW = closeRequested != nullptr ? 20.0f : 0.0f;
-    const float dirtyW = dirty ? 10.0f : 0.0f;
-    const float tabW = std::max(textSize.x + 22.0f + closeAreaW + dirtyW, 76.0f);
+    const float dotW = (dirty || agentPending) ? 10.0f : 0.0f;
+    const float tabW = std::max(textSize.x + 22.0f + closeAreaW + dotW, 76.0f);
     const float tabH = 28.0f;
 
     const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -347,21 +356,24 @@ bool BoxWidgets::boxTab(
         draw->AddRectFilled(
             ImVec2(pos.x, pos.y),
             ImVec2(maxPos.x, pos.y + 2.0f),
-            ImGui::GetColorU32(p.accent));
+            ImGui::GetColorU32(agentPending ? p.agentPending : p.accent));
     }
 
     float cursorX = pos.x + 10.0f;
-    if (dirty) {
+    if (agentPending || dirty) {
         draw->AddCircleFilled(
             ImVec2(cursorX + 3.0f, pos.y + tabH * 0.5f),
             3.0f,
-            ImGui::GetColorU32(p.statusWarn));
+            ImGui::GetColorU32(agentPending ? p.agentPending : p.statusWarn));
         cursorX += 10.0f;
     }
 
+    const ImVec4 tabTextCol = agentPending
+                                  ? p.agentPending
+                                  : (active ? p.textPrimary : p.textSecondary);
     draw->AddText(
         ImVec2(cursorX, pos.y + (tabH - textSize.y) * 0.5f),
-        ImGui::GetColorU32(active ? p.textPrimary : p.textSecondary),
+        ImGui::GetColorU32(tabTextCol),
         label.c_str());
 
     if (closeRequested != nullptr) {
@@ -396,7 +408,9 @@ bool BoxWidgets::boxTreeRow(
     const std::string& languageId,
     bool isDirectory,
     bool expanded,
-    bool selected) const {
+    bool selected,
+    const ImVec4* statusColor,
+    const std::string& statusBadge) const {
     const auto& p = theme_.palette();
     const float availW = std::max(ImGui::GetContentRegionAvail().x, 40.0f);
     const float rowH = 22.0f;
@@ -413,7 +427,7 @@ bool BoxWidgets::boxTreeRow(
         draw->AddRectFilled(
             ImVec2(pos.x, pos.y + 2.0f),
             ImVec2(pos.x + 2.0f, maxPos.y - 2.0f),
-            ImGui::GetColorU32(p.accent));
+            ImGui::GetColorU32(statusColor != nullptr ? *statusColor : p.accent));
     } else if (hovered) {
         draw->AddRectFilled(pos, maxPos, ImGui::GetColorU32(p.hoverBg), 2.0f);
     }
@@ -455,7 +469,7 @@ bool BoxWidgets::boxTreeRow(
     } else {
         const float fx = baseX + 12.0f;
         const float fy = midY - 5.5f;
-        const ImU32 outline = ImGui::GetColorU32(p.textMuted);
+        const ImU32 outline = ImGui::GetColorU32(statusColor != nullptr ? *statusColor : p.textMuted);
         const ImU32 langAccent = ImGui::GetColorU32(fileIconColor(languageId));
 
         draw->AddRect(ImVec2(fx, fy), ImVec2(fx + 9.5f, fy + 11.0f), outline, 1.0f);
@@ -465,10 +479,18 @@ bool BoxWidgets::boxTreeRow(
 
     const float labelX = baseX + 27.0f;
     const float textY = pos.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
-    draw->AddText(
-        ImVec2(labelX, textY),
-        ImGui::GetColorU32(selected ? p.textPrimary : (isDirectory ? p.textPrimary : p.textSecondary)),
-        label.c_str());
+    const ImVec4 labelCol = statusColor != nullptr
+                                ? *statusColor
+                                : (selected ? p.textPrimary : (isDirectory ? p.textPrimary : p.textSecondary));
+    draw->AddText(ImVec2(labelX, textY), ImGui::GetColorU32(labelCol), label.c_str());
+
+    if (!statusBadge.empty()) {
+        const ImVec2 badgeSize = ImGui::CalcTextSize(statusBadge.c_str());
+        draw->AddText(
+            ImVec2(maxPos.x - badgeSize.x - 8.0f, textY),
+            ImGui::GetColorU32(statusColor != nullptr ? *statusColor : p.textMuted),
+            statusBadge.c_str());
+    }
 
     return clicked;
 }
@@ -477,7 +499,8 @@ bool BoxWidgets::boxListRow(
     const std::string& id,
     const std::string& primary,
     const std::string& secondary,
-    bool selected) const {
+    bool selected,
+    const ImVec4* primaryColor) const {
     const auto& p = theme_.palette();
     const float availW = std::max(ImGui::GetContentRegionAvail().x, 40.0f);
     const float rowH = 23.0f;
@@ -494,19 +517,22 @@ bool BoxWidgets::boxListRow(
         draw->AddRectFilled(
             ImVec2(pos.x, pos.y + 2.0f),
             ImVec2(pos.x + 2.0f, maxPos.y - 2.0f),
-            ImGui::GetColorU32(p.accent));
+            ImGui::GetColorU32(primaryColor != nullptr ? *primaryColor : p.accent));
     } else if (hovered) {
         draw->AddRectFilled(pos, maxPos, ImGui::GetColorU32(p.hoverBg), 2.0f);
     }
 
     const float textY = pos.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
-    draw->AddText(ImVec2(pos.x + 8.0f, textY), ImGui::GetColorU32(p.textPrimary), primary.c_str());
+    draw->AddText(
+        ImVec2(pos.x + 8.0f, textY),
+        ImGui::GetColorU32(primaryColor != nullptr ? *primaryColor : p.textPrimary),
+        primary.c_str());
 
     if (!secondary.empty()) {
         const ImVec2 secSize = ImGui::CalcTextSize(secondary.c_str());
         draw->AddText(
             ImVec2(maxPos.x - secSize.x - 8.0f, textY),
-            ImGui::GetColorU32(p.textMuted),
+            ImGui::GetColorU32(primaryColor != nullptr ? *primaryColor : p.textMuted),
             secondary.c_str());
     }
 

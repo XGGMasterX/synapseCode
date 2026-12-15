@@ -10,6 +10,7 @@ namespace synapse::ui::widgets {
 enum class ActivityIcon {
     Explorer,
     Search,
+    SourceControl,
     Project,
     Ax
 };
@@ -65,7 +66,8 @@ public:
         const std::string& label,
         bool active,
         bool dirty,
-        bool* closeRequested = nullptr) const;
+        bool* closeRequested = nullptr,
+        bool agentPending = false) const;
 
     bool boxTreeRow(
         const std::string& id,
@@ -74,13 +76,16 @@ public:
         const std::string& languageId,
         bool isDirectory,
         bool expanded,
-        bool selected) const;
+        bool selected,
+        const ImVec4* statusColor = nullptr,
+        const std::string& statusBadge = {}) const;
 
     bool boxListRow(
         const std::string& id,
         const std::string& primary,
         const std::string& secondary,
-        bool selected) const;
+        bool selected,
+        const ImVec4* primaryColor = nullptr) const;
 
     void boxKeyValueRow(const std::string& key, const std::string& value) const;
 
