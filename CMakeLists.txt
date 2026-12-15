@@ -15,6 +15,7 @@ include(cmake/Dependencies.cmake)
 add_library(synapse_core STATIC
     src/core/events/EventBus.cpp
     src/core/filesystem/LocalFileSystem.cpp
+    src/core/filesystem/InotifyDirectoryWatcher.cpp
     src/core/i18n/JsonLocalizationService.cpp
     src/core/process/PosixProcessRunner.cpp
     src/core/diff/LineDiffEngine.cpp

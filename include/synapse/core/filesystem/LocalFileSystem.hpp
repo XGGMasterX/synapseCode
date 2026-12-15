@@ -17,6 +17,9 @@ public:
     bool writeText(const std::filesystem::path& path, const std::string& content) const override;
     bool createDirectories(const std::filesystem::path& path) const override;
     FileEntry listTree(const std::filesystem::path& root, std::size_t maxDepth = 8) const override;
+    std::vector<FileEntry> listDirectory(
+        const std::filesystem::path& dir,
+        bool hideGitInternal = true) const override;
     std::vector<std::filesystem::path> listFilesRecursive(
         const std::filesystem::path& root,
         std::size_t maxDepth = 8) const override;

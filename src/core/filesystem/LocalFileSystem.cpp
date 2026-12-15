@@ -1,10 +1,30 @@
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
 namespace synapse::core::filesystem {
+
+namespace {
+
+bool lessCaseInsensitive(const std::string& lhs, const std::string& rhs) {
+    const std::size_t n = std::min(lhs.size(), rhs.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        const unsigned char a = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(lhs[i])));
+        const unsigned char b = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(rhs[i])));
+        if (a != b) {
+            return a < b;
+        }
+    }
+    if (lhs.size() != rhs.size()) {
+        return lhs.size() < rhs.size();
+    }
+    return lhs < rhs;
+}
+
+}
 
 LocalFileSystem::LocalFileSystem()
     : ignoredNames_{
@@ -78,6 +98,56 @@ bool LocalFileSystem::shouldIgnore(const std::string& entryName) const {
 
 FileEntry LocalFileSystem::listTree(const std::filesystem::path& root, std::size_t maxDepth) const {
     return scanDirectory(root, 0, maxDepth);
+}
+
+std::vector<FileEntry> LocalFileSystem::listDirectory(
+    const std::filesystem::path& dir,
+    bool hideGitInternal) const {
+    std::vector<FileEntry> entries;
+    if (!isDirectory(dir)) {
+        return entries;
+    }
+
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator(
+             dir, std::filesystem::directory_options::skip_permission_denied, ec);
+         !ec && it != std::filesystem::directory_iterator();
+         it.increment(ec)) {
+        const auto& entry = *it;
+        const std::string name = entry.path().filename().string();
+        if (hideGitInternal && name == ".git") {
+            continue;
+        }
+
+        std::error_code statusEc;
+        const bool isDir = entry.is_directory(statusEc);
+        if (statusEc) {
+            continue;
+        }
+
+        FileEntry item;
+        item.path = entry.path();
+        item.name = name;
+        item.isDirectory = isDir;
+        if (!isDir) {
+            std::error_code sizeEc;
+            item.sizeBytes = entry.file_size(sizeEc);
+            if (sizeEc) {
+                item.sizeBytes = 0;
+            }
+        }
+        entries.push_back(std::move(item));
+    }
+
+    std::sort(entries.begin(), entries.end(),
+              [](const FileEntry& lhs, const FileEntry& rhs) {
+                  if (lhs.isDirectory != rhs.isDirectory) {
+                      return lhs.isDirectory > rhs.isDirectory;
+                  }
+                  return lessCaseInsensitive(lhs.name, rhs.name);
+              });
+
+    return entries;
 }
 
 FileEntry LocalFileSystem::scanDirectory(

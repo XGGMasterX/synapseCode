@@ -27,6 +27,9 @@ public:
     virtual bool writeText(const std::filesystem::path& path, const std::string& content) const = 0;
     virtual bool createDirectories(const std::filesystem::path& path) const = 0;
     virtual FileEntry listTree(const std::filesystem::path& root, std::size_t maxDepth = 8) const = 0;
+    virtual std::vector<FileEntry> listDirectory(
+        const std::filesystem::path& dir,
+        bool hideGitInternal = true) const = 0;
     virtual std::vector<std::filesystem::path> listFilesRecursive(
         const std::filesystem::path& root,
         std::size_t maxDepth = 8) const = 0;
