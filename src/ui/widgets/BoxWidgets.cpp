@@ -182,11 +182,12 @@ bool BoxWidgets::boxMenuButton(const std::string& label, bool active) const {
         draw->AddRectFilled(pos, maxPos, ImGui::GetColorU32(active ? p.activeBg : p.hoverBg), 3.0f);
         draw->AddRect(pos, maxPos, ImGui::GetColorU32(p.borderSubtle), 3.0f);
     }
+    const std::size_t sep = label.find("##");
+    const std::string visible = (sep == std::string::npos) ? label : label.substr(0, sep);
     draw->AddText(
         ImVec2(pos.x + 8.0f, pos.y + (btnSize.y - textSize.y) * 0.5f),
         ImGui::GetColorU32(active || hovered ? p.textPrimary : p.textSecondary),
-        label.c_str(),
-        ImGui::FindRenderedTextEnd(label.c_str()));
+        visible.c_str());
     return clicked;
 }
 
