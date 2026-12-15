@@ -10,6 +10,7 @@
   "menu": {
     "file": "File",
     "edit": "Edit",
+    "build": "Build",
     "view": "View",
     "open_workspace": "Open Workspace...",
     "save": "Save",
@@ -84,11 +85,30 @@
     "rescan": "Rescan"
   },
   "panel": {
+    "build_tab": "BUILD",
     "cli_tab": "CLI / AX",
     "output_tab": "OUTPUT",
     "cli_placeholder": "Run command: inspect, tree, config get, search <q>, ax manifest...",
     "run": "Run",
     "clear": "Clear"
+  },
+  "build": {
+    "toolchain": "TOOLCHAIN",
+    "compiler": "Compiler",
+    "generator": "Generator",
+    "jdk": "JDK Path",
+    "source": "Detected From",
+    "max_jobs": "Max Parallel Jobs",
+    "run_args": "Run Arguments",
+    "configure": "Configure",
+    "build": "Build",
+    "run": "Run",
+    "test": "Test",
+    "stop": "Stop",
+    "empty_output": "Press F7 to build or F5 to run the active target.",
+    "status_ok": "Build OK",
+    "status_failed": "Build Failed",
+    "status_cancelled": "Stopped"
   },
   "ax": {
     "title": "AX ASSISTANT",

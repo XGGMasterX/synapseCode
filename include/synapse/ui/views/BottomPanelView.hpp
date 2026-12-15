@@ -2,6 +2,7 @@
 
 #include "synapse/cli/CliDispatcher.hpp"
 #include "synapse/core/ax/AgentToolRegistry.hpp"
+#include "synapse/core/build/AsyncBuildService.hpp"
 #include "synapse/core/i18n/ILocalizationService.hpp"
 #include "synapse/ui/views/IView.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
@@ -17,9 +18,11 @@ public:
         core::i18n::ILocalizationService& i18n,
         cli::CliDispatcher& cliDispatcher,
         core::ax::AgentToolRegistry& toolRegistry,
+        core::build::AsyncBuildService& buildService,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme);
 
+    void focusBuildTab() noexcept;
     void render(const ImVec2& size) override;
 
 private:
@@ -35,6 +38,7 @@ private:
     core::i18n::ILocalizationService& i18n_;
     cli::CliDispatcher& cliDispatcher_;
     core::ax::AgentToolRegistry& toolRegistry_;
+    core::build::AsyncBuildService& buildService_;
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
 

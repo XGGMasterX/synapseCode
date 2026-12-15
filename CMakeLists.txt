@@ -21,6 +21,9 @@ add_library(synapse_core STATIC
     src/core/diff/AgentChangeReviewService.cpp
     src/core/git/GitCliService.cpp
     src/core/github/GhCliGitHubService.cpp
+    src/core/build/ToolchainDetectors.cpp
+    src/core/build/BuildRunners.cpp
+    src/core/build/AsyncBuildService.cpp
     src/core/editor/Document.cpp
     src/core/editor/CommandHistory.cpp
     src/core/editor/EditorService.cpp
@@ -133,6 +136,7 @@ if(SYNAPSE_BUILD_TESTS)
         tests/ProjectAnalyzerTests.cpp
         tests/AxAndCliTests.cpp
         tests/DiffGitAndGitHubTests.cpp
+        tests/BuildAndToolchainTests.cpp
     )
 
     target_link_libraries(synapse_tests PRIVATE

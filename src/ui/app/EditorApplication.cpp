@@ -3,6 +3,9 @@
 #include "synapse/core/ax/AgentToolRegistry.hpp"
 #include "synapse/core/ax/BuiltInAgentTools.hpp"
 #include "synapse/core/ax/CliBridgeAgentProvider.hpp"
+#include "synapse/core/build/AsyncBuildService.hpp"
+#include "synapse/core/build/BuildRunners.hpp"
+#include "synapse/core/build/ToolchainDetectors.hpp"
 #include "synapse/core/diff/AgentChangeReviewService.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/events/EventBus.hpp"
@@ -81,6 +84,13 @@ int EditorApplication::run() {
 
     core::editor::EditorService editorService(fileSystem, &eventBus);
     core::diff::AgentChangeReviewService reviewService(fileSystem, &editorService, &eventBus);
+    core::build::ToolchainDetectorRegistry toolchainRegistry;
+    toolchainRegistry.registerDetector(std::make_unique<core::build::CMakeToolchainDetector>(fileSystem));
+    toolchainRegistry.registerDetector(std::make_unique<core::build::GradleToolchainDetector>(fileSystem));
+    core::build::AsyncBuildService buildService(processRunner, toolchainRegistry, workspaceService, &eventBus);
+    buildService.registerRunner(std::make_unique<core::build::CMakeBuildRunner>(fileSystem));
+    buildService.registerRunner(std::make_unique<core::build::GradleBuildRunner>(fileSystem));
+
     core::syntax::SyntaxTokenizerRegistry syntaxRegistry;
     core::ax::AgentToolRegistry toolRegistry(&eventBus);
     core::ax::registerBuiltInAgentTools(
@@ -90,7 +100,8 @@ int EditorApplication::run() {
         &editorService,
         &reviewService,
         &gitService,
-        &githubService);
+        &githubService,
+        &buildService);
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
     cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
 
@@ -116,7 +127,15 @@ int EditorApplication::run() {
     views::WorkbenchState state;
     state.workspaceInput = workspaceService.rootPath().generic_string();
 
-    views::TopBarView topBarView(i18n, workspaceService, editorService, boxes, theme);
+    views::BottomPanelView bottomPanelView(i18n, cliDispatcher, toolRegistry, buildService, boxes, theme);
+
+    auto triggerBuild = [&](core::build::BuildAction action) {
+        state.showBottomPanel = true;
+        bottomPanelView.focusBuildTab();
+        buildService.startAsync(action);
+    };
+
+    views::TopBarView topBarView(i18n, workspaceService, editorService, buildService, boxes, theme, triggerBuild);
     views::ActivityBarView activityBarView(i18n, boxes);
     views::CodeEditorView codeEditorView(
         i18n,
@@ -168,8 +187,7 @@ int EditorApplication::run() {
                 state.compactTab = layout::CompactTab::Editor;
             }
         });
-    views::ProjectInspectorView projectView(i18n, workspaceService, boxes, theme);
-    views::BottomPanelView bottomPanelView(i18n, cliDispatcher, toolRegistry, boxes, theme);
+    views::ProjectInspectorView projectView(i18n, workspaceService, buildService, boxes, theme, triggerBuild);
     views::AxAssistantView axView(i18n, workspaceService, editorService, toolRegistry, agentProvider, boxes, theme);
     views::StatusBarView statusBarView(
         i18n,
@@ -177,6 +195,7 @@ int EditorApplication::run() {
         editorService,
         gitService,
         reviewService,
+        buildService,
         boxes,
         theme);
 
@@ -194,6 +213,16 @@ int EditorApplication::run() {
         }
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) {
             editorService.redo();
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F7)) {
+            triggerBuild(core::build::BuildAction::Build);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F5)) {
+            if (io.KeyShift) {
+                buildService.stop();
+            } else {
+                triggerBuild(core::build::BuildAction::Run);
+            }
         }
 
         const ImGuiViewport* viewport = ImGui::GetMainViewport();

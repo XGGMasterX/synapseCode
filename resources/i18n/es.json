@@ -10,6 +10,7 @@
   "menu": {
     "file": "Archivo",
     "edit": "Edicion",
+    "build": "Compilar",
     "view": "Ver",
     "open_workspace": "Abrir Proyecto...",
     "save": "Guardar",
@@ -84,11 +85,30 @@
     "rescan": "Reanalizar"
   },
   "panel": {
+    "build_tab": "BUILD",
     "cli_tab": "CLI / AX",
     "output_tab": "SALIDA",
     "cli_placeholder": "Comando: inspect, tree, config get, search <q>, ax manifest...",
     "run": "Ejecutar",
     "clear": "Limpiar"
+  },
+  "build": {
+    "toolchain": "TOOLCHAIN",
+    "compiler": "Compilador",
+    "generator": "Generador",
+    "jdk": "Ruta JDK",
+    "source": "Detectado De",
+    "max_jobs": "Hilos Maximos",
+    "run_args": "Argumentos Ejecucion",
+    "configure": "Configurar",
+    "build": "Compilar",
+    "run": "Ejecutar",
+    "test": "Tests",
+    "stop": "Detener",
+    "empty_output": "Pulsa F7 para compilar o F5 para ejecutar el objetivo activo.",
+    "status_ok": "Build OK",
+    "status_failed": "Error Build",
+    "status_cancelled": "Detenido"
   },
   "ax": {
     "title": "ASISTENTE AX",

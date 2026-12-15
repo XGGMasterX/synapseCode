@@ -1,5 +1,6 @@
 #pragma once
 
+#include "synapse/core/build/AsyncBuildService.hpp"
 #include "synapse/core/diff/AgentChangeReviewService.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/git/IGitService.hpp"
@@ -20,6 +21,7 @@ public:
         core::editor::EditorService& editor,
         const core::git::IGitService& gitService,
         const core::diff::AgentChangeReviewService& reviewService,
+        const core::build::AsyncBuildService& buildService,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme);
 
@@ -35,6 +37,7 @@ private:
     core::editor::EditorService& editor_;
     const core::git::IGitService& gitService_;
     const core::diff::AgentChangeReviewService& reviewService_;
+    const core::build::AsyncBuildService& buildService_;
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
 };

@@ -11,6 +11,7 @@ StatusBarView::StatusBarView(
     core::editor::EditorService& editor,
     const core::git::IGitService& gitService,
     const core::diff::AgentChangeReviewService& reviewService,
+    const core::build::AsyncBuildService& buildService,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme)
     : i18n_(i18n),
@@ -18,6 +19,7 @@ StatusBarView::StatusBarView(
       editor_(editor),
       gitService_(gitService),
       reviewService_(reviewService),
+      buildService_(buildService),
       boxes_(boxes),
       theme_(theme) {}
 
@@ -68,6 +70,19 @@ void StatusBarView::render(
         if (pendingCount > 0) {
             ImGui::SameLine(0.0f, 0.0f);
             boxes_.statusSegment("##StAiPending", "AI: " + std::to_string(pendingCount), false, true);
+        }
+        const auto buildSt = buildService_.status();
+        if (buildSt.running) {
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StBuildRun", buildSt.activeAction + "...", false, true);
+        } else if (buildSt.hasCompleted) {
+            ImGui::SameLine(0.0f, 0.0f);
+            const std::string buildBadge = buildSt.cancelled
+                                               ? i18n_.translate("build.status_cancelled")
+                                               : (buildSt.lastExitCode == 0
+                                                      ? i18n_.translate("build.status_ok")
+                                                      : i18n_.translate("build.status_failed"));
+            boxes_.statusSegment("##StBuildDone", buildBadge, false, buildSt.lastExitCode != 0);
         }
         if (!banner.empty()) {
             ImGui::SameLine(0.0f, 0.0f);

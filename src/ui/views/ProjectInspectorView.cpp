@@ -1,5 +1,6 @@
 #include "synapse/ui/views/ProjectInspectorView.hpp"
 
+#include <algorithm>
 #include <imgui_stdlib.h>
 
 namespace synapse::ui::views {
@@ -7,20 +8,31 @@ namespace synapse::ui::views {
 ProjectInspectorView::ProjectInspectorView(
     core::i18n::ILocalizationService& i18n,
     core::project::WorkspaceService& workspace,
+    core::build::AsyncBuildService& buildService,
     const widgets::BoxWidgets& boxes,
-    const theme::ThemeEngine& theme)
+    const theme::ThemeEngine& theme,
+    std::function<void(core::build::BuildAction)> onBuildRequested)
     : i18n_(i18n),
       workspace_(workspace),
+      buildService_(buildService),
       boxes_(boxes),
-      theme_(theme) {}
+      theme_(theme),
+      onBuildRequested_(std::move(onBuildRequested)) {}
 
 void ProjectInspectorView::syncFromWorkspace() {
     const auto& cfg = workspace_.config();
     activeTargetInput_ = cfg.activeTarget;
     buildTypeInput_ = cfg.buildType;
     buildDirInput_ = cfg.buildDirectory;
+    compilerInput_ = cfg.compiler;
+    generatorInput_ = cfg.generator;
+    presetInput_ = cfg.cmakePreset;
+    jdkPathInput_ = cfg.jdkPath;
+    maxJobsInput_ = cfg.maxParallelJobs;
+    runArgsInput_ = cfg.runArgs;
     agentCliInput_ = cfg.agentCliCommand;
     tabSizeInput_ = cfg.tabSize;
+    detectedToolchain_ = buildService_.detectToolchain();
     syncedRoot_ = workspace_.rootPath().generic_string();
 }
 
@@ -36,11 +48,38 @@ void ProjectInspectorView::render(const ImVec2& size) {
 
     const auto& meta = workspace_.metadata();
     const auto& p = theme_.palette();
+    const auto buildStatus = buildService_.status();
 
     boxes_.boxHeaderBar(i18n_.translate("project.title"), meta.projectName);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
     if (ImGui::BeginChild("##ProjectScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None)) {
+        const float btnW = std::max((ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f, 54.0f);
+        if (buildStatus.running) {
+            if (boxes_.boxButton(i18n_.translate("build.stop") + "##ProjStop", ImVec2(-1.0f, 24.0f), true)) {
+                buildService_.stop();
+            }
+        } else {
+            if (boxes_.boxButton(i18n_.translate("build.build") + "##ProjBuild", ImVec2(btnW, 24.0f), true)) {
+                if (onBuildRequested_) {
+                    onBuildRequested_(core::build::BuildAction::Build);
+                }
+            }
+            ImGui::SameLine(0.0f, 4.0f);
+            if (boxes_.boxButton(i18n_.translate("build.run") + "##ProjRun", ImVec2(btnW, 24.0f), false)) {
+                if (onBuildRequested_) {
+                    onBuildRequested_(core::build::BuildAction::Run);
+                }
+            }
+            ImGui::SameLine(0.0f, 4.0f);
+            if (boxes_.boxButton(i18n_.translate("build.test") + "##ProjTest", ImVec2(btnW, 24.0f), false)) {
+                if (onBuildRequested_) {
+                    onBuildRequested_(core::build::BuildAction::Test);
+                }
+            }
+        }
+        ImGui::Spacing();
+
         if (boxes_.boxCollapsibleSection("##SecOverview", i18n_.translate("project.overview"), overviewOpen_)) {
             boxes_.boxKeyValueRow(i18n_.translate("project.ecosystem"), core::project::toString(meta.ecosystem));
             boxes_.boxKeyValueRow(i18n_.translate("project.build_system"), core::project::toString(meta.buildSystem));
@@ -49,6 +88,28 @@ void ProjectInspectorView::render(const ImVec2& size) {
                 meta.languageStandard.empty() ? i18n_.translate("project.none_detected") : meta.languageStandard);
             if (!meta.version.empty()) {
                 boxes_.boxKeyValueRow("Version", meta.version);
+            }
+            ImGui::Spacing();
+        }
+
+        if (boxes_.boxCollapsibleSection("##SecToolchain", i18n_.translate("build.toolchain"), toolchainOpen_)) {
+            if (!detectedToolchain_.detectedCompiler.empty()) {
+                boxes_.boxKeyValueRow(i18n_.translate("build.compiler"), detectedToolchain_.detectedCompiler);
+            }
+            if (!detectedToolchain_.detectedGenerator.empty()) {
+                boxes_.boxKeyValueRow(i18n_.translate("build.generator"), detectedToolchain_.detectedGenerator);
+            }
+            if (!detectedToolchain_.detectedJdk.empty()) {
+                boxes_.boxKeyValueRow(i18n_.translate("build.jdk"), detectedToolchain_.detectedJdk);
+            }
+            if (!detectedToolchain_.source.empty()) {
+                boxes_.boxKeyValueRow(i18n_.translate("build.source"), detectedToolchain_.source);
+            }
+            if (boxes_.boxButton(i18n_.translate("build.configure") + "##ProjCfgRun", ImVec2(-1.0f, 22.0f), false,
+                                 buildStatus.running)) {
+                if (onBuildRequested_) {
+                    onBuildRequested_(core::build::BuildAction::Configure);
+                }
             }
             ImGui::Spacing();
         }
@@ -105,6 +166,26 @@ void ProjectInspectorView::render(const ImVec2& size) {
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::InputText("##CfgBuildDir", &buildDirInput_);
 
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.compiler").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgCompiler", &compilerInput_);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.generator").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgGenerator", &generatorInput_);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.jdk").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgJdk", &jdkPathInput_);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.max_jobs").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderInt("##CfgMaxJobs", &maxJobsInput_, 1, 16);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.run_args").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgRunArgs", &runArgsInput_);
+
                 ImGui::TextColored(p.textMuted, "%s", i18n_.translate("project.tab_size").c_str());
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderInt("##CfgTabSize", &tabSizeInput_, 2, 8);
@@ -118,8 +199,15 @@ void ProjectInspectorView::render(const ImVec2& size) {
                     workspace_.updateConfig("activeTarget", activeTargetInput_);
                     workspace_.updateConfig("buildType", buildTypeInput_);
                     workspace_.updateConfig("buildDirectory", buildDirInput_);
+                    workspace_.updateConfig("compiler", compilerInput_);
+                    workspace_.updateConfig("generator", generatorInput_);
+                    workspace_.updateConfig("cmakePreset", presetInput_);
+                    workspace_.updateConfig("jdkPath", jdkPathInput_);
+                    workspace_.updateConfig("maxParallelJobs", maxJobsInput_);
+                    workspace_.updateConfig("runArgs", runArgsInput_);
                     workspace_.updateConfig("tabSize", tabSizeInput_);
                     workspace_.updateConfig("agentCliCommand", agentCliInput_);
+                    detectedToolchain_ = buildService_.detectToolchain();
                     configFeedback_ = i18n_.translate("project.config_saved");
                 }
 

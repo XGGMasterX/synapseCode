@@ -9,13 +9,17 @@ TopBarView::TopBarView(
     core::i18n::ILocalizationService& i18n,
     core::project::WorkspaceService& workspace,
     core::editor::EditorService& editor,
+    core::build::AsyncBuildService& buildService,
     const widgets::BoxWidgets& boxes,
-    const theme::ThemeEngine& theme)
+    const theme::ThemeEngine& theme,
+    std::function<void(core::build::BuildAction)> onBuildRequested)
     : i18n_(i18n),
       workspace_(workspace),
       editor_(editor),
+      buildService_(buildService),
       boxes_(boxes),
-      theme_(theme) {}
+      theme_(theme),
+      onBuildRequested_(std::move(onBuildRequested)) {}
 
 void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
     if (!boxes_.beginBox("##TopBarBox", size, false, ImVec2(8.0f, 5.0f))) {
@@ -61,6 +65,39 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
         }
         if (ImGui::MenuItem(i18n_.translate("menu.redo").c_str(), "Ctrl+Y", false, editor_.canRedo())) {
             editor_.redo();
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine(0.0f, 2.0f);
+    if (boxes_.boxMenuButton(i18n_.translate("menu.build"))) {
+        ImGui::OpenPopup("##BuildMenuPopup");
+    }
+    if (ImGui::BeginPopup("##BuildMenuPopup")) {
+        const bool isRunning = buildService_.status().running;
+        if (ImGui::MenuItem(i18n_.translate("build.configure").c_str(), nullptr, false, !isRunning)) {
+            if (onBuildRequested_) {
+                onBuildRequested_(core::build::BuildAction::Configure);
+            }
+        }
+        if (ImGui::MenuItem(i18n_.translate("build.build").c_str(), "F7", false, !isRunning)) {
+            if (onBuildRequested_) {
+                onBuildRequested_(core::build::BuildAction::Build);
+            }
+        }
+        if (ImGui::MenuItem(i18n_.translate("build.run").c_str(), "F5", false, !isRunning)) {
+            if (onBuildRequested_) {
+                onBuildRequested_(core::build::BuildAction::Run);
+            }
+        }
+        if (ImGui::MenuItem(i18n_.translate("build.test").c_str(), nullptr, false, !isRunning)) {
+            if (onBuildRequested_) {
+                onBuildRequested_(core::build::BuildAction::Test);
+            }
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem(i18n_.translate("build.stop").c_str(), "Shift+F5", false, isRunning)) {
+            buildService_.stop();
         }
         ImGui::EndPopup();
     }
