@@ -9,11 +9,15 @@ StatusBarView::StatusBarView(
     core::i18n::ILocalizationService& i18n,
     core::project::WorkspaceService& workspace,
     core::editor::EditorService& editor,
+    const core::git::IGitService& gitService,
+    const core::diff::AgentChangeReviewService& reviewService,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme)
     : i18n_(i18n),
       workspace_(workspace),
       editor_(editor),
+      gitService_(gitService),
+      reviewService_(reviewService),
       boxes_(boxes),
       theme_(theme) {}
 
@@ -36,16 +40,34 @@ void StatusBarView::render(
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         const auto& meta = workspace_.metadata();
         const auto& cfg = workspace_.config();
+        const auto& gitSum = gitService_.summary();
         const auto* activeDoc = editor_.activeDocument();
+
+        if (gitSum.isRepo && !gitSum.branch.empty()) {
+            std::string branchText = gitSum.branch;
+            if (gitSum.ahead > 0) {
+                branchText += " +" + std::to_string(gitSum.ahead);
+            }
+            if (gitSum.behind > 0) {
+                branchText += " -" + std::to_string(gitSum.behind);
+            }
+            boxes_.statusSegment("##StBranch", branchText, false, true);
+            ImGui::SameLine(0.0f, 0.0f);
+        }
 
         const std::string projectSummary =
             core::project::toString(meta.buildSystem) +
             (meta.languageStandard.empty() ? "" : (" / " + meta.languageStandard));
 
-        boxes_.statusSegment("##StProj", projectSummary, false, true);
+        boxes_.statusSegment("##StProj", projectSummary, false, false);
         if (!cfg.activeTarget.empty()) {
             ImGui::SameLine(0.0f, 0.0f);
             boxes_.statusSegment("##StTarget", cfg.activeTarget + " (" + cfg.buildType + ")", false, false);
+        }
+        const auto pendingCount = reviewService_.pendingFiles().size();
+        if (pendingCount > 0) {
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StAiPending", "AI: " + std::to_string(pendingCount), false, true);
         }
         if (!banner.empty()) {
             ImGui::SameLine(0.0f, 0.0f);

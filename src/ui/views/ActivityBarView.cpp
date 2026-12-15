@@ -55,6 +55,26 @@ void ActivityBarView::render(const ImVec2& size, WorkbenchState& state) {
         }
     }
 
+    const bool scActive = isCompact
+                              ? (state.compactTab == layout::CompactTab::SourceControl)
+                              : (state.showLeftSidebar && state.leftSection == SidebarSection::SourceControl);
+    if (boxes_.boxActivityButton(
+            "##ActSourceControl",
+            widgets::ActivityIcon::SourceControl,
+            i18n_.translate("git.title"),
+            scActive)) {
+        if (isCompact) {
+            state.compactTab = (state.compactTab == layout::CompactTab::SourceControl)
+                                   ? layout::CompactTab::Editor
+                                   : layout::CompactTab::SourceControl;
+        } else if (state.showLeftSidebar && state.leftSection == SidebarSection::SourceControl) {
+            state.showLeftSidebar = false;
+        } else {
+            state.leftSection = SidebarSection::SourceControl;
+            state.showLeftSidebar = true;
+        }
+    }
+
     const bool projActive = isCompact
                                 ? (state.compactTab == layout::CompactTab::Project)
                                 : (state.showLeftSidebar && state.leftSection == SidebarSection::Project);

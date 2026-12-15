@@ -120,5 +120,51 @@
     "layout_wide": "Wide",
     "layout_medium": "Medium",
     "layout_compact": "Compact"
+  },
+  "review": {
+    "banner": "Agent Review ({hunks} changes) - click line to strike or keep",
+    "pending_section": "AGENT PENDING",
+    "hunk": "Change",
+    "accept_hunk": "Accept",
+    "reject_hunk": "Reject",
+    "apply_partial": "Apply Partial",
+    "accept_all": "Accept All",
+    "reject_all": "Reject All",
+    "kept_tag": "KEPT",
+    "struck_tag": "SKIP"
+  },
+  "git": {
+    "title": "SOURCE CONTROL",
+    "not_repo": "No Git repo",
+    "changes": "CHANGES",
+    "branches": "BRANCHES",
+    "commit_placeholder": "Commit message...",
+    "new_branch_placeholder": "New branch...",
+    "commit": "Commit",
+    "stage_all": "Stage All",
+    "clean": "Working tree clean",
+    "fetch": "Fetch",
+    "pull": "Pull",
+    "push": "Push",
+    "refresh": "Sync",
+    "synced": "Synced",
+    "pushed": "Pushed",
+    "committed": "Committed"
+  },
+  "github": {
+    "section": "GITHUB",
+    "account": "Account",
+    "repo": "Repository",
+    "disconnected": "Not connected to GitHub.",
+    "connected": "Connected to GitHub",
+    "token_placeholder": "GitHub personal access token...",
+    "connect": "Connect GitHub",
+    "prs": "PULL REQUESTS",
+    "issues": "ISSUES",
+    "actions": "ACTIONS",
+    "new_pr": "New Pull Request",
+    "new_issue": "New Issue",
+    "title_placeholder": "Title...",
+    "create": "Create"
   }
 }

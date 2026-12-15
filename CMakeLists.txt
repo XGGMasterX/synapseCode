@@ -16,6 +16,11 @@ add_library(synapse_core STATIC
     src/core/events/EventBus.cpp
     src/core/filesystem/LocalFileSystem.cpp
     src/core/i18n/JsonLocalizationService.cpp
+    src/core/process/PosixProcessRunner.cpp
+    src/core/diff/LineDiffEngine.cpp
+    src/core/diff/AgentChangeReviewService.cpp
+    src/core/git/GitCliService.cpp
+    src/core/github/GhCliGitHubService.cpp
     src/core/editor/Document.cpp
     src/core/editor/CommandHistory.cpp
     src/core/editor/EditorService.cpp
@@ -79,6 +84,7 @@ if(SYNAPSE_BUILD_GUI)
         src/ui/views/ActivityBarView.cpp
         src/ui/views/ExplorerView.cpp
         src/ui/views/SearchView.cpp
+        src/ui/views/SourceControlView.cpp
         src/ui/views/CodeEditorView.cpp
         src/ui/views/ProjectInspectorView.cpp
         src/ui/views/BottomPanelView.cpp

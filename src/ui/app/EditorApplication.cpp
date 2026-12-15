@@ -3,10 +3,15 @@
 #include "synapse/core/ax/AgentToolRegistry.hpp"
 #include "synapse/core/ax/BuiltInAgentTools.hpp"
 #include "synapse/core/ax/CliBridgeAgentProvider.hpp"
+#include "synapse/core/diff/AgentChangeReviewService.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/events/EventBus.hpp"
+#include "synapse/core/events/Events.hpp"
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
+#include "synapse/core/git/GitCliService.hpp"
+#include "synapse/core/github/GhCliGitHubService.hpp"
 #include "synapse/core/i18n/JsonLocalizationService.hpp"
+#include "synapse/core/process/PosixProcessRunner.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
 #include "synapse/core/project/ProjectAnalyzerRegistry.hpp"
@@ -22,6 +27,7 @@
 #include "synapse/ui/views/ExplorerView.hpp"
 #include "synapse/ui/views/ProjectInspectorView.hpp"
 #include "synapse/ui/views/SearchView.hpp"
+#include "synapse/ui/views/SourceControlView.hpp"
 #include "synapse/ui/views/StatusBarView.hpp"
 #include "synapse/ui/views/TopBarView.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
@@ -55,6 +61,10 @@ std::filesystem::path EditorApplication::resolveI18nDirectory() {
 int EditorApplication::run() {
     core::events::EventBus eventBus;
     core::filesystem::LocalFileSystem fileSystem;
+    core::process::PosixProcessRunner processRunner;
+    core::git::GitCliService gitService(processRunner, &eventBus);
+    core::github::GhCliGitHubService githubService(processRunner);
+
     core::i18n::JsonLocalizationService i18n(fileSystem, &eventBus);
     i18n.loadDirectory(resolveI18nDirectory());
 
@@ -67,13 +77,31 @@ int EditorApplication::run() {
     if (!workspaceService.config().locale.empty()) {
         i18n.setLocale(workspaceService.config().locale);
     }
+    gitService.refresh(workspaceService.rootPath());
 
     core::editor::EditorService editorService(fileSystem, &eventBus);
+    core::diff::AgentChangeReviewService reviewService(fileSystem, &editorService, &eventBus);
     core::syntax::SyntaxTokenizerRegistry syntaxRegistry;
     core::ax::AgentToolRegistry toolRegistry(&eventBus);
-    core::ax::registerBuiltInAgentTools(toolRegistry, fileSystem, workspaceService, &editorService);
+    core::ax::registerBuiltInAgentTools(
+        toolRegistry,
+        fileSystem,
+        workspaceService,
+        &editorService,
+        &reviewService,
+        &gitService,
+        &githubService);
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
     cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
+
+    eventBus.subscribe<core::events::DocumentSavedEvent>(
+        [&](const core::events::DocumentSavedEvent&) {
+            gitService.refresh(workspaceService.rootPath());
+        });
+    eventBus.subscribe<core::events::WorkspaceLoadedEvent>(
+        [&](const core::events::WorkspaceLoadedEvent& ev) {
+            gitService.refresh(ev.rootPath);
+        });
 
     theme::ThemeEngine theme;
     WindowHost windowHost;
@@ -90,11 +118,21 @@ int EditorApplication::run() {
 
     views::TopBarView topBarView(i18n, workspaceService, editorService, boxes, theme);
     views::ActivityBarView activityBarView(i18n, boxes);
-    views::CodeEditorView codeEditorView(i18n, workspaceService, editorService, syntaxRegistry, boxes, theme);
+    views::CodeEditorView codeEditorView(
+        i18n,
+        workspaceService,
+        editorService,
+        reviewService,
+        syntaxRegistry,
+        boxes,
+        theme,
+        [&]() { gitService.refresh(workspaceService.rootPath()); });
     views::ExplorerView explorerView(
         i18n,
         workspaceService,
         editorService,
+        reviewService,
+        gitService,
         boxes,
         theme,
         [&]() {
@@ -115,10 +153,32 @@ int EditorApplication::run() {
                 state.compactTab = layout::CompactTab::Editor;
             }
         });
+    views::SourceControlView sourceControlView(
+        i18n,
+        fileSystem,
+        workspaceService,
+        editorService,
+        reviewService,
+        gitService,
+        githubService,
+        boxes,
+        theme,
+        [&]() {
+            if (state.breakpoint == layout::Breakpoint::Compact) {
+                state.compactTab = layout::CompactTab::Editor;
+            }
+        });
     views::ProjectInspectorView projectView(i18n, workspaceService, boxes, theme);
     views::BottomPanelView bottomPanelView(i18n, cliDispatcher, toolRegistry, boxes, theme);
     views::AxAssistantView axView(i18n, workspaceService, editorService, toolRegistry, agentProvider, boxes, theme);
-    views::StatusBarView statusBarView(i18n, workspaceService, editorService, boxes, theme);
+    views::StatusBarView statusBarView(
+        i18n,
+        workspaceService,
+        editorService,
+        gitService,
+        reviewService,
+        boxes,
+        theme);
 
     windowHost.runLoop([&]() {
         const ImGuiIO& io = ImGui::GetIO();
@@ -174,6 +234,9 @@ int EditorApplication::run() {
                     case layout::CompactTab::Search:
                         searchView.render(fullSize);
                         break;
+                    case layout::CompactTab::SourceControl:
+                        sourceControlView.render(fullSize);
+                        break;
                     case layout::CompactTab::Project:
                         projectView.render(fullSize);
                         break;
@@ -191,6 +254,9 @@ int EditorApplication::run() {
                     switch (state.leftSection) {
                         case views::SidebarSection::Search:
                             searchView.render(leftSize);
+                            break;
+                        case views::SidebarSection::SourceControl:
+                            sourceControlView.render(leftSize);
                             break;
                         case views::SidebarSection::Project:
                             projectView.render(leftSize);

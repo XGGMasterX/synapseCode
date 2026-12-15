@@ -120,5 +120,51 @@
     "layout_wide": "Amplio",
     "layout_medium": "Medio",
     "layout_compact": "Compacto"
+  },
+  "review": {
+    "banner": "Revision Agente ({hunks} cambios) - clic en linea para tachar o conservar",
+    "pending_section": "PENDIENTE AGENTE",
+    "hunk": "Cambio",
+    "accept_hunk": "Aceptar",
+    "reject_hunk": "Rechazar",
+    "apply_partial": "Aplicar Parcial",
+    "accept_all": "Aceptar Todo",
+    "reject_all": "Rechazar Todo",
+    "kept_tag": "CONSERVAR",
+    "struck_tag": "TACHADA"
+  },
+  "git": {
+    "title": "CONTROL DE VERSIONES",
+    "not_repo": "Sin repo Git",
+    "changes": "CAMBIOS",
+    "branches": "RAMAS",
+    "commit_placeholder": "Mensaje del commit...",
+    "new_branch_placeholder": "Nueva rama...",
+    "commit": "Commit",
+    "stage_all": "Stage Todo",
+    "clean": "Arbol limpio",
+    "fetch": "Fetch",
+    "pull": "Pull",
+    "push": "Push",
+    "refresh": "Sync",
+    "synced": "Sincronizado",
+    "pushed": "Enviado",
+    "committed": "Commit creado"
+  },
+  "github": {
+    "section": "GITHUB",
+    "account": "Cuenta",
+    "repo": "Repositorio",
+    "disconnected": "Sin conexion a GitHub.",
+    "connected": "Conectado a GitHub",
+    "token_placeholder": "Token personal de GitHub...",
+    "connect": "Conectar GitHub",
+    "prs": "PULL REQUESTS",
+    "issues": "ISSUES",
+    "actions": "ACTIONS",
+    "new_pr": "Nuevo Pull Request",
+    "new_issue": "Nuevo Issue",
+    "title_placeholder": "Titulo...",
+    "create": "Crear"
   }
 }

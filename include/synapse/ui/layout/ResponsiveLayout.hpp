@@ -13,6 +13,7 @@ enum class Breakpoint {
 enum class CompactTab {
     Explorer,
     Search,
+    SourceControl,
     Editor,
     Project,
     Ax

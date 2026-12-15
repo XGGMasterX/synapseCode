@@ -13,6 +13,7 @@ namespace synapse::ui::views {
 enum class SidebarSection {
     Explorer,
     Search,
+    SourceControl,
     Project
 };
 
