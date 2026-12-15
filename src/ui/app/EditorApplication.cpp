@@ -14,6 +14,8 @@
 #include "synapse/core/git/GitCliService.hpp"
 #include "synapse/core/github/GhCliGitHubService.hpp"
 #include "synapse/core/i18n/JsonLocalizationService.hpp"
+#include "synapse/core/ipc/MainThreadDispatcher.hpp"
+#include "synapse/core/ipc/UnixSocketIpc.hpp"
 #include "synapse/core/process/PosixProcessRunner.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
@@ -104,6 +106,30 @@ int EditorApplication::run() {
         &buildService);
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
     cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
+    core::ipc::MainThreadDispatcher mainDispatcher;
+    core::ipc::UnixSocketIpcServer ipcServer;
+
+    auto startWorkspaceIpc = [&](const std::filesystem::path& wsRoot) {
+        if (wsRoot.empty()) {
+            return;
+        }
+        const auto sockPath = core::ipc::UnixSocketIpcServer::defaultSocketPath(wsRoot);
+        ipcServer.start(sockPath, [&](const nlohmann::json& req) -> nlohmann::json {
+            const std::string method = req.value("method", "");
+            if (method == "ping") {
+                return {{"ok", true}, {"workspace", wsRoot.generic_string()}};
+            }
+            if (method == "ax.exec") {
+                const std::string tool = req.value("tool", "");
+                const nlohmann::json args = req.contains("args") ? req["args"] : nlohmann::json::object();
+                return mainDispatcher.invokeSync([&]() -> nlohmann::json {
+                    return toolRegistry.execute(tool, args).toJson();
+                });
+            }
+            return {{"ok", false}, {"error", "Unsupported IPC method: " + method}};
+        });
+    };
+    startWorkspaceIpc(workspaceService.rootPath());
 
     eventBus.subscribe<core::events::DocumentSavedEvent>(
         [&](const core::events::DocumentSavedEvent&) {
@@ -112,6 +138,9 @@ int EditorApplication::run() {
     eventBus.subscribe<core::events::WorkspaceLoadedEvent>(
         [&](const core::events::WorkspaceLoadedEvent& ev) {
             gitService.refresh(ev.rootPath);
+            if (ipcServer.socketPath() != core::ipc::UnixSocketIpcServer::defaultSocketPath(ev.rootPath)) {
+                startWorkspaceIpc(ev.rootPath);
+            }
         });
 
     theme::ThemeEngine theme;
@@ -188,7 +217,15 @@ int EditorApplication::run() {
             }
         });
     views::ProjectInspectorView projectView(i18n, workspaceService, buildService, boxes, theme, triggerBuild);
-    views::AxAssistantView axView(i18n, workspaceService, editorService, toolRegistry, agentProvider, boxes, theme);
+    views::AxAssistantView axView(
+        i18n,
+        workspaceService,
+        editorService,
+        toolRegistry,
+        agentProvider,
+        &ipcServer,
+        boxes,
+        theme);
     views::StatusBarView statusBarView(
         i18n,
         workspaceService,
@@ -200,6 +237,7 @@ int EditorApplication::run() {
         theme);
 
     windowHost.runLoop([&]() {
+        mainDispatcher.drain();
         const ImGuiIO& io = ImGui::GetIO();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
             if (editorService.saveActive() && editorService.activeDocument() != nullptr) {
@@ -339,6 +377,8 @@ int EditorApplication::run() {
         ImGui::PopStyleVar(2);
     });
 
+    mainDispatcher.cancelAll();
+    ipcServer.stop();
     return 0;
 }
 

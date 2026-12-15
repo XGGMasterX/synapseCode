@@ -24,6 +24,8 @@ add_library(synapse_core STATIC
     src/core/build/ToolchainDetectors.cpp
     src/core/build/BuildRunners.cpp
     src/core/build/AsyncBuildService.cpp
+    src/core/ipc/MainThreadDispatcher.cpp
+    src/core/ipc/UnixSocketIpc.cpp
     src/core/editor/Document.cpp
     src/core/editor/CommandHistory.cpp
     src/core/editor/EditorService.cpp
@@ -137,6 +139,7 @@ if(SYNAPSE_BUILD_TESTS)
         tests/AxAndCliTests.cpp
         tests/DiffGitAndGitHubTests.cpp
         tests/BuildAndToolchainTests.cpp
+        tests/IpcBridgeTests.cpp
     )
 
     target_link_libraries(synapse_tests PRIVATE

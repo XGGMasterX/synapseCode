@@ -9,6 +9,7 @@
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
 #include "synapse/core/git/GitCliService.hpp"
 #include "synapse/core/github/GhCliGitHubService.hpp"
+#include "synapse/core/ipc/UnixSocketIpc.hpp"
 #include "synapse/core/process/PosixProcessRunner.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
@@ -51,7 +52,8 @@ int main(int argc, char** argv) {
         &githubService,
         &buildService);
 
-    synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry);
+    synapse::core::ipc::UnixSocketIpcClient ipcClient;
+    synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry, &ipcClient);
 
     std::vector<std::string> args;
     args.reserve(static_cast<std::size_t>(argc > 1 ? argc - 1 : 0));
@@ -61,13 +63,16 @@ int main(int argc, char** argv) {
 
     if (args.size() >= 2 && args[0] == "ax" && args[1] == "repl") {
         std::string workspacePath = ".";
-        for (std::size_t i = 2; i + 1 < args.size(); ++i) {
-            if (args[i] == "--workspace") {
-                workspacePath = args[i + 1];
+        bool offline = false;
+        for (std::size_t i = 2; i < args.size(); ++i) {
+            if (args[i] == "--workspace" && i + 1 < args.size()) {
+                workspacePath = args[++i];
+            } else if (args[i] == "--offline") {
+                offline = true;
             }
         }
         workspaceService.openWorkspace(workspacePath);
-        return dispatcher.runRepl(std::cin, std::cout);
+        return dispatcher.runRepl(std::cin, std::cout, offline);
     }
 
     const auto response = dispatcher.dispatch(args);

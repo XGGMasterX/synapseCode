@@ -9,6 +9,7 @@
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
 #include "synapse/core/git/GitCliService.hpp"
 #include "synapse/core/github/GhCliGitHubService.hpp"
+#include "synapse/core/ipc/UnixSocketIpc.hpp"
 #include "synapse/core/process/PosixProcessRunner.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
@@ -54,7 +55,8 @@ int main(int argc, char** argv) {
             &githubService,
             &buildService);
 
-        synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry);
+        synapse::core::ipc::UnixSocketIpcClient ipcClient;
+        synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry, &ipcClient);
         std::vector<std::string> cliArgs;
         for (int i = 2; i < argc; ++i) {
             cliArgs.emplace_back(argv[i]);

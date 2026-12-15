@@ -11,6 +11,7 @@ AxAssistantView::AxAssistantView(
     core::editor::EditorService& editor,
     core::ax::AgentToolRegistry& toolRegistry,
     const core::ax::IAgentProvider& agentProvider,
+    const core::ipc::IIpcServer* ipcServer,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme)
     : i18n_(i18n),
@@ -18,15 +19,41 @@ AxAssistantView::AxAssistantView(
       editor_(editor),
       toolRegistry_(toolRegistry),
       agentProvider_(agentProvider),
+      ipcServer_(ipcServer),
       boxes_(boxes),
       theme_(theme) {}
+
+std::optional<nlohmann::json> AxAssistantView::extractAxAction(const std::string& text) {
+    const std::string fence = "```synapse-ax";
+    const std::size_t start = text.find(fence);
+    if (start == std::string::npos) {
+        return std::nullopt;
+    }
+    const std::size_t bodyStart = text.find('\n', start + fence.size());
+    if (bodyStart == std::string::npos) {
+        return std::nullopt;
+    }
+    const std::size_t end = text.find("```", bodyStart + 1);
+    if (end == std::string::npos) {
+        return std::nullopt;
+    }
+    try {
+        const auto parsed = nlohmann::json::parse(text.substr(bodyStart + 1, end - bodyStart - 1));
+        if (parsed.is_object() && parsed.contains("tool") && parsed["tool"].is_string()) {
+            return parsed;
+        }
+    } catch (const nlohmann::json::exception&) {
+    }
+    return std::nullopt;
+}
 
 void AxAssistantView::runTool(const std::string& toolName, const nlohmann::json& args) {
     const auto result = toolRegistry_.execute(toolName, args);
     stream_.push_back(StreamEntry{
         toolName,
         result.ok,
-        result.toJson().dump(2)});
+        result.toJson().dump(2),
+        std::nullopt});
     if (stream_.size() > 30) {
         stream_.erase(stream_.begin());
     }
@@ -39,10 +66,15 @@ void AxAssistantView::render(const ImVec2& size) {
     }
 
     const auto& p = theme_.palette();
-    boxes_.boxHeaderBar(i18n_.translate("ax.title"), i18n_.translate("ax.status_ready"));
+    const std::string headerStatus = (ipcServer_ != nullptr && ipcServer_->isRunning())
+                                         ? "IPC"
+                                         : i18n_.translate("ax.status_ready");
+    boxes_.boxHeaderBar(i18n_.translate("ax.title"), headerStatus);
 
     const float composerH = 138.0f;
     const float feedH = std::max(ImGui::GetContentRegionAvail().y - composerH, 60.0f);
+
+    std::optional<nlohmann::json> pendingActionToRun;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
     if (ImGui::BeginChild("##AxFeedScroll", ImVec2(0.0f, feedH), ImGuiChildFlags_None)) {
@@ -64,6 +96,16 @@ void AxAssistantView::render(const ImVec2& size) {
                     if (theme_.codeFont() != nullptr) {
                         ImGui::PopFont();
                     }
+                    if (entry.extractedAction.has_value()) {
+                        ImGui::Spacing();
+                        const std::string toolName = (*entry.extractedAction)["tool"].get<std::string>();
+                        if (boxes_.boxButton(
+                                i18n_.translate("ax.run_tool") + ": " + toolName + "##StageAct_" + std::to_string(i),
+                                ImVec2(-1.0f, 22.0f),
+                                true)) {
+                            pendingActionToRun = *entry.extractedAction;
+                        }
+                    }
                 }
                 boxes_.endSubBox();
                 ImGui::Spacing();
@@ -72,6 +114,12 @@ void AxAssistantView::render(const ImVec2& size) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
+
+    if (pendingActionToRun.has_value()) {
+        runTool(
+            (*pendingActionToRun)["tool"].get<std::string>(),
+            pendingActionToRun->contains("args") ? (*pendingActionToRun)["args"] : nlohmann::json::object());
+    }
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
@@ -131,17 +179,19 @@ void AxAssistantView::render(const ImVec2& size) {
                     req.activeFile = active->path().generic_string();
                 }
                 const auto resp = agentProvider_.sendPrompt(req);
+                const std::string body = resp.ok ? resp.output : resp.error;
                 stream_.push_back(StreamEntry{
                     agentProvider_.name(),
                     resp.ok,
-                    resp.ok ? resp.output : resp.error});
+                    body,
+                    resp.ok ? extractAxAction(body) : std::nullopt});
                 composerInput_.clear();
             } else if (!specs.empty()) {
                 try {
                     const auto parsed = nlohmann::json::parse(composerInput_.empty() ? "{}" : composerInput_);
                     runTool(specs[static_cast<std::size_t>(selectedToolIndex_)].name, parsed);
                 } catch (const nlohmann::json::exception& ex) {
-                    stream_.push_back(StreamEntry{"json.error", false, ex.what()});
+                    stream_.push_back(StreamEntry{"json.error", false, ex.what(), std::nullopt});
                 }
             }
         }

@@ -1,4 +1,5 @@
 #include "synapse/cli/CliDispatcher.hpp"
+#include "synapse/core/ipc/UnixSocketIpc.hpp"
 
 #include <sstream>
 
@@ -6,29 +7,56 @@ namespace synapse::cli {
 
 CliDispatcher::CliDispatcher(
     core::project::WorkspaceService& workspaceService,
-    core::ax::AgentToolRegistry& toolRegistry)
+    core::ax::AgentToolRegistry& toolRegistry,
+    const core::ipc::IIpcClient* ipcClient)
     : workspaceService_(workspaceService),
-      toolRegistry_(toolRegistry) {}
+      toolRegistry_(toolRegistry),
+      ipcClient_(ipcClient) {}
+
+core::ax::AgentResult CliDispatcher::executeTool(
+    const std::string& toolName,
+    const nlohmann::json& args,
+    const std::filesystem::path& workspaceRoot,
+    bool offline) {
+    if (!offline && ipcClient_ != nullptr && !workspaceRoot.empty()) {
+        std::error_code ec;
+        const auto canon = std::filesystem::weakly_canonical(workspaceRoot, ec);
+        const auto sockPath = core::ipc::UnixSocketIpcServer::defaultSocketPath(ec ? workspaceRoot : canon);
+        const auto ipcResp = ipcClient_->sendRequest(sockPath, {
+            {"method", "ax.exec"},
+            {"tool", toolName},
+            {"args", args},
+        });
+        if (ipcResp.has_value() && ipcResp->is_object()) {
+            return core::ax::AgentResult{
+                ipcResp->value("ok", false),
+                ipcResp->contains("data") ? (*ipcResp)["data"] : nlohmann::json::object(),
+                ipcResp->value("error", ""),
+            };
+        }
+    }
+    return toolRegistry_.execute(toolName, args);
+}
 
 std::string CliDispatcher::usageText() {
     return
         "SynapseCode CLI\n"
         "\n"
         "Usage:\n"
-        "  synapse-cli inspect [path] [--json]\n"
+        "  synapse-cli inspect [path] [--json] [--offline]\n"
         "  synapse-cli tree [path] [--depth N] [--json]\n"
         "  synapse-cli read <file> [--start N] [--end M] [--workspace path] [--json]\n"
-        "  synapse-cli patch <file> --old <text> --new <text> [--workspace path] [--json]\n"
+        "  synapse-cli patch <file> --old <text> --new <text> [--workspace path] [--json] [--offline]\n"
         "  synapse-cli search <query> [path] [--json]\n"
         "  synapse-cli config get [key] [--workspace path] [--json]\n"
-        "  synapse-cli config set <key> <value> [--workspace path] [--json]\n"
+        "  synapse-cli config set <key> <value> [--workspace path] [--json] [--offline]\n"
         "  synapse-cli toolchain [path] [--json]\n"
-        "  synapse-cli build [path] [--json]\n"
-        "  synapse-cli run [path] [--json]\n"
-        "  synapse-cli test [path] [--json]\n"
-        "  synapse-cli ax manifest\n"
-        "  synapse-cli ax exec <tool> [--args '<json>'] [--workspace path]\n"
-        "  synapse-cli ax repl [--workspace path]\n";
+        "  synapse-cli build [path] [--json] [--offline]\n"
+        "  synapse-cli run [path] [--json] [--offline]\n"
+        "  synapse-cli test [path] [--json] [--offline]\n"
+        "  synapse-cli ax manifest [--workspace path] [--offline]\n"
+        "  synapse-cli ax exec <tool> [--args '<json>'] [--workspace path] [--offline]\n"
+        "  synapse-cli ax repl [--workspace path] [--offline]\n";
 }
 
 nlohmann::json CliDispatcher::parseScalarOrJson(const std::string& raw) {
@@ -90,6 +118,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
     }
 
     bool jsonOutput = false;
+    bool offline = false;
     std::string workspacePath = ".";
     std::vector<std::string> positional;
     std::string oldText;
@@ -103,6 +132,8 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
         const std::string& arg = args[i];
         if (arg == "--json") {
             jsonOutput = true;
+        } else if (arg == "--offline") {
+            offline = true;
         } else if (arg == "--workspace" && i + 1 < args.size()) {
             workspacePath = args[++i];
         } else if (arg == "--old" && i + 1 < args.size()) {
@@ -130,7 +161,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
 
     if (cmd == "inspect") {
         const std::string path = positional.size() > 1 ? positional[1] : workspacePath;
-        const auto result = toolRegistry_.execute("project.inspect", {{"path", path}});
+        const auto result = executeTool("project.inspect", {{"path", path}}, path, offline);
         if (!result.ok) {
             return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
         }
@@ -142,7 +173,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
 
     if (cmd == "tree") {
         const std::string path = positional.size() > 1 ? positional[1] : workspacePath;
-        const auto result = toolRegistry_.execute("project.tree", {{"path", path}, {"maxDepth", maxDepth}});
+        const auto result = executeTool("project.tree", {{"path", path}, {"maxDepth", maxDepth}}, path, offline);
         if (!result.ok) {
             return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
         }
@@ -164,7 +195,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
                 toolArgs["endLine"] = endLine;
             }
         }
-        const auto result = toolRegistry_.execute("code.read", toolArgs);
+        const auto result = executeTool("code.read", toolArgs, workspacePath, offline);
         if (!result.ok) {
             return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
         }
@@ -179,11 +210,11 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
             return CliResponse{1, {}, "Usage: synapse-cli patch <file> --old <text> --new <text>\n"};
         }
         workspaceService_.openWorkspace(workspacePath);
-        const auto result = toolRegistry_.execute("code.patch", {
+        const auto result = executeTool("code.patch", {
             {"path", positional[1]},
             {"oldText", oldText},
             {"newText", newText},
-        });
+        }, workspacePath, offline);
         if (!result.ok) {
             return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
         }
@@ -199,7 +230,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
         }
         const std::string path = positional.size() > 2 ? positional[2] : workspacePath;
         workspaceService_.openWorkspace(path);
-        const auto result = toolRegistry_.execute("code.search", {{"query", positional[1]}});
+        const auto result = executeTool("code.search", {{"query", positional[1]}}, path, offline);
         if (!result.ok) {
             return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
         }
@@ -224,7 +255,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
             if (positional.size() > 2) {
                 toolArgs["key"] = positional[2];
             }
-            const auto result = toolRegistry_.execute("project.config.get", toolArgs);
+            const auto result = executeTool("project.config.get", toolArgs, workspacePath, offline);
             if (!result.ok) {
                 return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
             }
@@ -237,10 +268,10 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
             if (positional.size() < 4) {
                 return CliResponse{1, {}, "Usage: synapse-cli config set <key> <value>\n"};
             }
-            const auto result = toolRegistry_.execute("project.config.set", {
+            const auto result = executeTool("project.config.set", {
                 {"key", positional[2]},
                 {"value", parseScalarOrJson(positional[3])},
-            });
+            }, workspacePath, offline);
             if (!result.ok) {
                 return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
             }
@@ -255,7 +286,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
     if (cmd == "toolchain") {
         const std::string path = positional.size() > 1 ? positional[1] : workspacePath;
         workspaceService_.openWorkspace(path);
-        const auto result = toolRegistry_.execute("project.toolchain", nlohmann::json::object());
+        const auto result = executeTool("project.toolchain", nlohmann::json::object(), path, offline);
         if (!result.ok) {
             return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
         }
@@ -265,7 +296,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
     if (cmd == "configure" || cmd == "build" || cmd == "run" || cmd == "test") {
         const std::string path = positional.size() > 1 ? positional[1] : workspacePath;
         workspaceService_.openWorkspace(path);
-        const auto result = toolRegistry_.execute("project." + cmd, {{"async", false}});
+        const auto result = executeTool("project." + cmd, {{"async", false}}, path, offline);
         if (jsonOutput) {
             return CliResponse{result.ok ? 0 : 1, result.toJson().dump(2) + "\n", {}};
         }
@@ -283,7 +314,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
         }
         const std::string& sub = positional[1];
         if (sub == "manifest") {
-            const auto result = toolRegistry_.execute("ax.manifest", nlohmann::json::object());
+            const auto result = executeTool("ax.manifest", nlohmann::json::object(), workspacePath, offline);
             return CliResponse{0, result.toJson().dump(2) + "\n", {}};
         }
         if (sub == "exec") {
@@ -297,7 +328,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
             } catch (const nlohmann::json::exception& ex) {
                 return CliResponse{1, {}, std::string("Invalid JSON in --args: ") + ex.what() + "\n"};
             }
-            const auto result = toolRegistry_.execute(positional[2], parsedArgs);
+            const auto result = executeTool(positional[2], parsedArgs, workspacePath, offline);
             return CliResponse{result.ok ? 0 : 1, result.toJson().dump(2) + "\n", {}};
         }
         return CliResponse{1, {}, "Unknown ax subcommand: " + sub + "\n"};
@@ -306,7 +337,7 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
     return CliResponse{1, {}, "Unknown command: " + cmd + "\n" + usageText()};
 }
 
-int CliDispatcher::runRepl(std::istream& input, std::ostream& output) {
+int CliDispatcher::runRepl(std::istream& input, std::ostream& output, bool offline) {
     std::string line;
     while (std::getline(input, line)) {
         if (line.empty()) {
@@ -324,7 +355,11 @@ int CliDispatcher::runRepl(std::istream& input, std::ostream& output) {
                 continue;
             }
             const nlohmann::json args = req.contains("args") ? req["args"] : nlohmann::json::object();
-            const auto res = toolRegistry_.execute(req["tool"].get<std::string>(), args);
+            const auto res = executeTool(
+                req["tool"].get<std::string>(),
+                args,
+                workspaceService_.rootPath(),
+                offline);
             output << res.toJson().dump() << "\n";
             output.flush();
         } catch (const nlohmann::json::exception& ex) {
