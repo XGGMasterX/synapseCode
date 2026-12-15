@@ -1,0 +1,48 @@
+{
+  "id": "carbon-dark",
+  "name": "Carbon Dark",
+  "variant": "dark",
+  "colors": {
+    "ui": {
+      "canvasBg": "#121214",
+      "boxBg": "#1A1A1D",
+      "headerBg": "#202024",
+      "elevatedBg": "#27272C",
+      "hoverBg": "#2D2D33",
+      "activeBg": "#32353C",
+      "inputBg": "#151518",
+      "borderSubtle": "#2D2D33",
+      "borderStrong": "#404049",
+      "accent": "#5882B5",
+      "textPrimary": "#D5D7DC",
+      "textSecondary": "#999DA7",
+      "textMuted": "#6D717C"
+    },
+    "editor": {
+      "lineHighlight": "#222327",
+      "selection": "#36475DA6",
+      "diffRemovedBg": "#C7586229",
+      "diffRemovedKeepBg": "#C7586212",
+      "diffAddedBg": "#5DA37129",
+      "diffStruckBg": "#252529B3"
+    },
+    "status": {
+      "ok": "#639E7A",
+      "warn": "#C79A52",
+      "error": "#C4636B",
+      "agentPending": "#A082CF",
+      "gitCreated": "#68A377",
+      "gitModified": "#CF935A",
+      "gitDeleted": "#C7676F"
+    },
+    "syntax": {
+      "keyword": "#7CA7D9",
+      "type": "#67B0A5",
+      "string": "#C2977C",
+      "number": "#9EB896",
+      "comment": "#6A707A",
+      "preprocessor": "#A88AC0",
+      "function": "#D1C798"
+    }
+  }
+}

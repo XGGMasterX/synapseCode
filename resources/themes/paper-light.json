@@ -1,0 +1,48 @@
+{
+  "id": "paper-light",
+  "name": "Paper Light",
+  "variant": "light",
+  "colors": {
+    "ui": {
+      "canvasBg": "#E6E7EB",
+      "boxBg": "#F5F6F8",
+      "headerBg": "#ECEEF1",
+      "elevatedBg": "#E2E4E9",
+      "hoverBg": "#D9DCE3",
+      "activeBg": "#CFD5DF",
+      "inputBg": "#FFFFFF",
+      "borderSubtle": "#D0D3DA",
+      "borderStrong": "#B4B9C4",
+      "accent": "#3B6699",
+      "textPrimary": "#1F2329",
+      "textSecondary": "#4E5561",
+      "textMuted": "#767E8C"
+    },
+    "editor": {
+      "lineHighlight": "#EAECEF",
+      "selection": "#A8C3E088",
+      "diffRemovedBg": "#D65A6426",
+      "diffRemovedKeepBg": "#D65A6412",
+      "diffAddedBg": "#46945D26",
+      "diffStruckBg": "#E1E3E8C0"
+    },
+    "status": {
+      "ok": "#2E7D4F",
+      "warn": "#A67021",
+      "error": "#B53D47",
+      "agentPending": "#6E4FA3",
+      "gitCreated": "#2E7D4F",
+      "gitModified": "#B36B24",
+      "gitDeleted": "#B53D47"
+    },
+    "syntax": {
+      "keyword": "#2B5B8F",
+      "type": "#1E736A",
+      "string": "#8F4B32",
+      "number": "#366E45",
+      "comment": "#7B828E",
+      "preprocessor": "#6B4C93",
+      "function": "#755B1E"
+    }
+  }
+}
