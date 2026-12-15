@@ -10,6 +10,7 @@ TopBarView::TopBarView(
     core::project::WorkspaceService& workspace,
     core::editor::EditorService& editor,
     core::build::AsyncBuildService& buildService,
+    core::plugins::PluginManager* pluginManager,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme,
     std::function<void(core::build::BuildAction)> onBuildRequested)
@@ -17,6 +18,7 @@ TopBarView::TopBarView(
       workspace_(workspace),
       editor_(editor),
       buildService_(buildService),
+      pluginManager_(pluginManager),
       boxes_(boxes),
       theme_(theme),
       onBuildRequested_(std::move(onBuildRequested)) {}
@@ -65,6 +67,31 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
         }
         if (ImGui::MenuItem(i18n_.translate("menu.redo").c_str(), "Ctrl+Y", false, editor_.canRedo())) {
             editor_.redo();
+        }
+        if (pluginManager_ != nullptr) {
+            ImGui::Separator();
+            if (ImGui::BeginMenu(i18n_.translate("plugins.menu").c_str())) {
+                const auto commands = pluginManager_->allCommands();
+                if (commands.empty()) {
+                    ImGui::MenuItem(i18n_.translate("plugins.none").c_str(), nullptr, false, false);
+                } else {
+                    for (const auto& cmd : commands) {
+                        const char* shortcut = cmd.shortcutHint.empty() ? nullptr : cmd.shortcutHint.c_str();
+                        if (ImGui::MenuItem(cmd.title.c_str(), shortcut, false, editor_.activeDocument() != nullptr)) {
+                            const auto res = pluginManager_->executeCommand(cmd.pluginId, cmd.commandId);
+                            state.statusBanner = res.ok ? cmd.title : res.error;
+                        }
+                    }
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem(i18n_.translate("plugins.reload").c_str())) {
+                    pluginManager_->unloadAll();
+                    const auto loaded = pluginManager_->discoverAndLoad(
+                        core::plugins::PluginManager::defaultSearchDirectories(workspace_.rootPath()));
+                    state.statusBanner = i18n_.format("plugins.loaded_count", {{"count", std::to_string(loaded)}});
+                }
+                ImGui::EndMenu();
+            }
         }
         ImGui::EndPopup();
     }

@@ -27,6 +27,7 @@ add_library(synapse_core STATIC
     src/core/ipc/MainThreadDispatcher.cpp
     src/core/ipc/UnixSocketIpc.cpp
     src/core/theme/JsonThemeService.cpp
+    src/core/plugins/PluginManager.cpp
     src/core/editor/Document.cpp
     src/core/editor/CommandHistory.cpp
     src/core/editor/EditorService.cpp
@@ -48,6 +49,7 @@ target_include_directories(synapse_core PUBLIC
 
 target_link_libraries(synapse_core PUBLIC
     nlohmann_json::nlohmann_json
+    ${CMAKE_DL_LIBS}
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -143,6 +145,7 @@ if(SYNAPSE_BUILD_TESTS)
         tests/BuildAndToolchainTests.cpp
         tests/IpcBridgeTests.cpp
         tests/ThemeServiceTests.cpp
+        tests/PluginSystemTests.cpp
     )
 
     target_link_libraries(synapse_tests PRIVATE

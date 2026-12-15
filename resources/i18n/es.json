@@ -177,6 +177,12 @@
     "presets": "TEMAS PREDEFINIDOS",
     "reset": "Restablecer"
   },
+  "plugins": {
+    "menu": "Plugins",
+    "none": "Sin plugins cargados",
+    "reload": "Recargar Plugins",
+    "loaded_count": "{count} plugins cargados"
+  },
   "github": {
     "section": "GITHUB",
     "account": "Cuenta",

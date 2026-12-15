@@ -3,6 +3,7 @@
 #include "synapse/core/build/AsyncBuildService.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/i18n/ILocalizationService.hpp"
+#include "synapse/core/plugins/PluginManager.hpp"
 #include "synapse/core/project/WorkspaceService.hpp"
 #include "synapse/ui/layout/ResponsiveLayout.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
@@ -41,6 +42,7 @@ public:
         core::project::WorkspaceService& workspace,
         core::editor::EditorService& editor,
         core::build::AsyncBuildService& buildService,
+        core::plugins::PluginManager* pluginManager,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme,
         std::function<void(core::build::BuildAction)> onBuildRequested = {});
@@ -52,6 +54,7 @@ private:
     core::project::WorkspaceService& workspace_;
     core::editor::EditorService& editor_;
     core::build::AsyncBuildService& buildService_;
+    core::plugins::PluginManager* pluginManager_{nullptr};
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
     std::function<void(core::build::BuildAction)> onBuildRequested_;

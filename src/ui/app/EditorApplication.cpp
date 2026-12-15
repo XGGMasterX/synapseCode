@@ -16,6 +16,7 @@
 #include "synapse/core/i18n/JsonLocalizationService.hpp"
 #include "synapse/core/ipc/MainThreadDispatcher.hpp"
 #include "synapse/core/ipc/UnixSocketIpc.hpp"
+#include "synapse/core/plugins/PluginManager.hpp"
 #include "synapse/core/process/PosixProcessRunner.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
@@ -115,6 +116,14 @@ int EditorApplication::run() {
         &githubService,
         &buildService,
         &themeService);
+    core::plugins::PluginManager pluginManager(
+        fileSystem,
+        workspaceService,
+        editorService,
+        &reviewService,
+        &toolRegistry);
+    pluginManager.discoverAndLoad(
+        core::plugins::PluginManager::defaultSearchDirectories(workspaceService.rootPath()));
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
     cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
     core::ipc::MainThreadDispatcher mainDispatcher;
@@ -181,7 +190,15 @@ int EditorApplication::run() {
         buildService.startAsync(action);
     };
 
-    views::TopBarView topBarView(i18n, workspaceService, editorService, buildService, boxes, theme, triggerBuild);
+    views::TopBarView topBarView(
+        i18n,
+        workspaceService,
+        editorService,
+        buildService,
+        &pluginManager,
+        boxes,
+        theme,
+        triggerBuild);
     views::ActivityBarView activityBarView(i18n, boxes);
     views::CodeEditorView codeEditorView(
         i18n,
@@ -269,6 +286,12 @@ int EditorApplication::run() {
         }
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) {
             editorService.redo();
+        }
+        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_I)) {
+            const auto res = pluginManager.executeActiveFormat();
+            if (!res.ok) {
+                state.statusBanner = res.error;
+            }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F7)) {
             triggerBuild(core::build::BuildAction::Build);

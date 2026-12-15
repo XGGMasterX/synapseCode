@@ -177,6 +177,12 @@
     "presets": "THEME PRESETS",
     "reset": "Reset Colors"
   },
+  "plugins": {
+    "menu": "Plugins",
+    "none": "No plugins loaded",
+    "reload": "Reload Plugins",
+    "loaded_count": "Loaded {count} plugins"
+  },
   "github": {
     "section": "GITHUB",
     "account": "Account",
