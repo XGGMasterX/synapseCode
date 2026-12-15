@@ -59,10 +59,17 @@ public:
     }
 
     AgentResult execute(const nlohmann::json& args) override {
-        if (args.contains("path") && args["path"].is_string()) {
-            const std::string targetPath = args["path"].get<std::string>();
-            if (!targetPath.empty() && !workspace_.openWorkspace(targetPath)) {
+        const std::string targetPath =
+            (args.contains("path") && args["path"].is_string()) ? args["path"].get<std::string>() : "";
+        const std::string projRoot =
+            (args.contains("projectRoot") && args["projectRoot"].is_string()) ? args["projectRoot"].get<std::string>() : "";
+        if (!targetPath.empty()) {
+            if (!workspace_.openWorkspace(targetPath, projRoot)) {
                 return AgentResult::failure("Unable to open workspace: " + targetPath);
+            }
+        } else if (!projRoot.empty()) {
+            if (!workspace_.setProjectRoot(projRoot)) {
+                return AgentResult::failure("Unable to set projectRoot: " + projRoot);
             }
         } else if (!workspace_.rootPath().empty()) {
             workspace_.refresh();
@@ -70,7 +77,14 @@ public:
         if (workspace_.rootPath().empty()) {
             return AgentResult::failure("No active workspace");
         }
+        nlohmann::json discovered = nlohmann::json::array();
+        for (const auto& p : workspace_.discoveredProjectRoots()) {
+            discovered.push_back(p.generic_string());
+        }
         return AgentResult::success({
+            {"workspaceRoot", workspace_.rootPath().generic_string()},
+            {"projectRoot", workspace_.projectRoot().generic_string()},
+            {"discoveredProjectRoots", discovered},
             {"project", workspace_.metadata().toJson()},
             {"config", workspace_.config().toJson()},
         });

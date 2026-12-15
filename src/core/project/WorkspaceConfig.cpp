@@ -8,6 +8,7 @@ nlohmann::json WorkspaceConfig::toJson() const {
     return nlohmann::json{
         {"locale", locale},
         {"theme", theme},
+        {"projectRoot", projectRoot},
         {"activeTarget", activeTarget},
         {"buildType", buildType},
         {"buildDirectory", buildDirectory},
@@ -33,6 +34,9 @@ WorkspaceConfig WorkspaceConfig::fromJson(const nlohmann::json& json) {
     }
     if (json.contains("theme") && json["theme"].is_string()) {
         cfg.theme = json["theme"].get<std::string>();
+    }
+    if (json.contains("projectRoot") && json["projectRoot"].is_string()) {
+        cfg.projectRoot = json["projectRoot"].get<std::string>();
     }
     if (json.contains("activeTarget") && json["activeTarget"].is_string()) {
         cfg.activeTarget = json["activeTarget"].get<std::string>();
@@ -79,6 +83,9 @@ std::optional<nlohmann::json> WorkspaceConfig::getValue(const std::string& key) 
     }
     if (key == "theme") {
         return nlohmann::json(theme);
+    }
+    if (key == "projectRoot") {
+        return nlohmann::json(projectRoot);
     }
     if (key == "activeTarget") {
         return nlohmann::json(activeTarget);
@@ -129,6 +136,10 @@ bool WorkspaceConfig::setValue(const std::string& key, const nlohmann::json& val
     }
     if (key == "theme" && value.is_string()) {
         theme = value.get<std::string>();
+        return true;
+    }
+    if (key == "projectRoot" && value.is_string()) {
+        projectRoot = value.get<std::string>();
         return true;
     }
     if (key == "activeTarget" && value.is_string()) {

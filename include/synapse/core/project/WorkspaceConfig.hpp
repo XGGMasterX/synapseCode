@@ -9,6 +9,7 @@ namespace synapse::core::project {
 struct WorkspaceConfig {
     std::string locale{"en"};
     std::string theme{"carbon-dark"};
+    std::string projectRoot{"auto"};
     std::string activeTarget;
     std::string buildType{"Debug"};
     std::string buildDirectory{"build"};

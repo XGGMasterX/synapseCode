@@ -26,7 +26,7 @@ void AsyncBuildService::registerRunner(std::unique_ptr<IBuildRunner> runner) {
 
 ToolchainInfo AsyncBuildService::detectToolchain() const {
     return toolchainRegistry_.detect(
-        workspaceService_.rootPath(),
+        workspaceService_.projectRoot(),
         workspaceService_.metadata(),
         workspaceService_.config());
 }
@@ -36,7 +36,7 @@ CommandPlan AsyncBuildService::planAction(BuildAction action) const {
     const auto toolchain = detectToolchain();
     for (const auto& runner : runners_) {
         if (runner->supports(meta.buildSystem)) {
-            return runner->plan(action, workspaceService_.rootPath(), meta, workspaceService_.config(), toolchain);
+            return runner->plan(action, workspaceService_.projectRoot(), meta, workspaceService_.config(), toolchain);
         }
     }
     CommandPlan invalid;
