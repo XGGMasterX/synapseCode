@@ -1,0 +1,19 @@
+# <type>(<scope>): <short imperative summary>
+#
+# Types:
+#   feat     - New feature or capability
+#   fix      - Bug fix
+#   refactor - Code restructuring without behavior change
+#   perf     - Performance improvement
+#   test     - Adding or updating tests
+#   build    - Build system or dependency changes
+#   chore    - Repository tooling, templates, or maintenance
+#   docs     - Documentation updates
+#
+# Scopes:
+#   core, editor, i18n, project, cmake, gradle, ax, cli, ui, build, repo
+#
+# Rules:
+#   - Subject line max 72 characters, imperative mood, no trailing period.
+#   - Describe only code concepts, interfaces, and runtime behavior.
+#   - Keep body concise and explain what changed in the codebase.
