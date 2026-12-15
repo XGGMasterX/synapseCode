@@ -44,7 +44,7 @@ target_link_libraries(imgui_backend PUBLIC
     OpenGL::GL
 )
 
-if(SYNAPSE_BUILD_TESTS)
+if(SYNAPSE_BUILD_TESTS AND EXISTS "${CMAKE_SOURCE_DIR}/.local/tests/CMakeLists.txt")
     FetchContent_Declare(
         googletest
         GIT_REPOSITORY https://github.com/google/googletest.git

@@ -132,35 +132,7 @@ if(SYNAPSE_BUILD_GUI)
     add_dependencies(synapsecode synapse_copy_resources)
 endif()
 
-if(SYNAPSE_BUILD_TESTS)
+if(SYNAPSE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tests/CMakeLists.txt")
     enable_testing()
-    include(GoogleTest)
-
-    add_executable(synapse_tests
-        tests/LocalizationTests.cpp
-        tests/EditorTests.cpp
-        tests/ProjectAnalyzerTests.cpp
-        tests/AxAndCliTests.cpp
-        tests/DiffGitAndGitHubTests.cpp
-        tests/BuildAndToolchainTests.cpp
-        tests/IpcBridgeTests.cpp
-        tests/ThemeServiceTests.cpp
-        tests/PluginSystemTests.cpp
-    )
-
-    target_link_libraries(synapse_tests PRIVATE
-        synapse_core
-        synapse_cli_lib
-        GTest::gtest_main
-    )
-
-    target_compile_definitions(synapse_tests PRIVATE
-        SYNAPSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-    )
-
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(synapse_tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-
-    gtest_discover_tests(synapse_tests)
+    add_subdirectory(.local/tests)
 endif()
