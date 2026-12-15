@@ -745,6 +745,129 @@ private:
     std::string description_;
 };
 
+class ThemeListTool final : public IAgentTool {
+public:
+    explicit ThemeListTool(theme::IThemeService& themeService)
+        : themeService_(themeService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "theme.list",
+            "theme",
+            "List available themes and active theme definition",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& info : themeService_.availableThemes()) {
+            arr.push_back({{"id", info.id}, {"name", info.name}, {"variant", info.variant}});
+        }
+        return AgentResult::success({
+            {"active", themeService_.activeThemeId()},
+            {"themes", arr},
+        });
+    }
+
+private:
+    theme::IThemeService& themeService_;
+};
+
+class ThemeSetTool final : public IAgentTool {
+public:
+    ThemeSetTool(project::WorkspaceService& workspace, theme::IThemeService& themeService)
+        : workspace_(workspace), themeService_(themeService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "theme.set",
+            "theme",
+            "Switch active UI/editor theme by id",
+            {
+                {"type", "object"},
+                {"required", {"id"}},
+                {"properties", {{"id", {{"type", "string"}}}}},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("id") || !args["id"].is_string()) {
+            return AgentResult::failure("Parameter 'id' is required");
+        }
+        const std::string id = args["id"].get<std::string>();
+        if (!themeService_.setTheme(id)) {
+            return AgentResult::failure("Unknown theme id: " + id);
+        }
+        workspace_.updateConfig("theme", id);
+        return AgentResult::success({{"active", id}});
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+    theme::IThemeService& themeService_;
+};
+
+class ThemeColorSetTool final : public IAgentTool {
+public:
+    explicit ThemeColorSetTool(theme::IThemeService& themeService)
+        : themeService_(themeService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "theme.color.set",
+            "theme",
+            "Override a single color token (e.g. ui.accent, syntax.keyword) with hex color",
+            {
+                {"type", "object"},
+                {"required", {"key", "color"}},
+                {"properties", {
+                    {"key", {{"type", "string"}}},
+                    {"color", {{"type", "string"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("key") || !args["key"].is_string() ||
+            !args.contains("color") || !args["color"].is_string()) {
+            return AgentResult::failure("Parameters 'key' and 'color' are required");
+        }
+        if (!themeService_.setColorOverride(args["key"].get<std::string>(), args["color"].get<std::string>())) {
+            return AgentResult::failure("Invalid color token or hex format");
+        }
+        return AgentResult::success({{"key", args["key"]}, {"color", args["color"]}});
+    }
+
+private:
+    theme::IThemeService& themeService_;
+};
+
+class ThemeResetTool final : public IAgentTool {
+public:
+    explicit ThemeResetTool(theme::IThemeService& themeService)
+        : themeService_(themeService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "theme.reset",
+            "theme",
+            "Reset workspace color overrides to theme defaults",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        themeService_.resetOverrides();
+        return AgentResult::success({{"reset", true}});
+    }
+
+private:
+    theme::IThemeService& themeService_;
+};
+
 class AxManifestTool final : public IAgentTool {
 public:
     explicit AxManifestTool(const AgentToolRegistry& registry)
@@ -777,7 +900,8 @@ void registerBuiltInAgentTools(
     diff::AgentChangeReviewService* reviewService,
     git::IGitService* gitService,
     github::IGitHubService* githubService,
-    build::AsyncBuildService* buildService) {
+    build::AsyncBuildService* buildService,
+    theme::IThemeService* themeService) {
     registry.registerTool(std::make_unique<ProjectInspectTool>(workspaceService));
     registry.registerTool(std::make_unique<ProjectTreeTool>(fileSystem, workspaceService));
     registry.registerTool(std::make_unique<ConfigGetTool>(workspaceService));
@@ -805,6 +929,12 @@ void registerBuiltInAgentTools(
             *buildService, build::BuildAction::Run, "project.run", "Run active executable target"));
         registry.registerTool(std::make_unique<ProjectBuildActionTool>(
             *buildService, build::BuildAction::Test, "project.test", "Execute project test suite"));
+    }
+    if (themeService != nullptr) {
+        registry.registerTool(std::make_unique<ThemeListTool>(*themeService));
+        registry.registerTool(std::make_unique<ThemeSetTool>(workspaceService, *themeService));
+        registry.registerTool(std::make_unique<ThemeColorSetTool>(*themeService));
+        registry.registerTool(std::make_unique<ThemeResetTool>(*themeService));
     }
     registry.registerTool(std::make_unique<AxManifestTool>(registry));
 }

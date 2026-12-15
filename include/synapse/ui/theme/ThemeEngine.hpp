@@ -1,5 +1,7 @@
 #pragma once
 
+#include "synapse/core/theme/ThemeDefinition.hpp"
+
 #include <imgui.h>
 
 namespace synapse::ui::theme {
@@ -50,6 +52,7 @@ struct BoxPalette {
 class ThemeEngine {
 public:
     void applyStyle();
+    void applyTheme(const core::theme::ThemeDefinition& definition);
     void loadFonts(float uiFontSize = 14.0f, float codeFontSize = 14.5f);
 
     const BoxPalette& palette() const noexcept;

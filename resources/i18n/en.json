@@ -171,6 +171,12 @@
     "pushed": "Pushed",
     "committed": "Committed"
   },
+  "theme": {
+    "title": "Theme & Colors",
+    "menu_item": "Theme & Colors...",
+    "presets": "THEME PRESETS",
+    "reset": "Reset Colors"
+  },
   "github": {
     "section": "GITHUB",
     "account": "Account",

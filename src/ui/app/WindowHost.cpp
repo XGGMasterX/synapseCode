@@ -55,7 +55,7 @@ bool WindowHost::initialize(const std::string& title, int width, int height, the
     return true;
 }
 
-void WindowHost::runLoop(const std::function<void()>& renderFrame) {
+void WindowHost::runLoop(const std::function<void()>& renderFrame, const theme::ThemeEngine* theme) {
     while (window_ != nullptr && !glfwWindowShouldClose(window_)) {
         glfwPollEvents();
 
@@ -70,7 +70,10 @@ void WindowHost::runLoop(const std::function<void()>& renderFrame) {
         int displayH = 0;
         glfwGetFramebufferSize(window_, &displayW, &displayH);
         glViewport(0, 0, displayW, displayH);
-        glClearColor(0.071f, 0.071f, 0.078f, 1.0f);
+        const ImVec4 clearCol = theme != nullptr
+                                    ? theme->palette().canvasBg
+                                    : ImVec4(0.071f, 0.071f, 0.078f, 1.0f);
+        glClearColor(clearCol.x, clearCol.y, clearCol.z, clearCol.w);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 

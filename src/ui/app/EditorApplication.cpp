@@ -22,6 +22,7 @@
 #include "synapse/core/project/ProjectAnalyzerRegistry.hpp"
 #include "synapse/core/project/WorkspaceService.hpp"
 #include "synapse/core/syntax/SyntaxTokenizer.hpp"
+#include "synapse/core/theme/JsonThemeService.hpp"
 #include "synapse/ui/app/WindowHost.hpp"
 #include "synapse/ui/layout/ResponsiveLayout.hpp"
 #include "synapse/ui/theme/ThemeEngine.hpp"
@@ -34,6 +35,7 @@
 #include "synapse/ui/views/SearchView.hpp"
 #include "synapse/ui/views/SourceControlView.hpp"
 #include "synapse/ui/views/StatusBarView.hpp"
+#include "synapse/ui/views/ThemeSettingsView.hpp"
 #include "synapse/ui/views/TopBarView.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
 
@@ -71,7 +73,11 @@ int EditorApplication::run() {
     core::github::GhCliGitHubService githubService(processRunner);
 
     core::i18n::JsonLocalizationService i18n(fileSystem, &eventBus);
-    i18n.loadDirectory(resolveI18nDirectory());
+    const auto i18nDir = resolveI18nDirectory();
+    i18n.loadDirectory(i18nDir);
+
+    core::theme::JsonThemeService themeService(fileSystem, &eventBus);
+    themeService.loadThemesDirectory(i18nDir.parent_path() / "themes");
 
     core::project::ProjectAnalyzerRegistry analyzerRegistry;
     analyzerRegistry.registerAnalyzer(std::make_unique<core::project::CMakeProjectAnalyzer>(fileSystem));
@@ -82,6 +88,10 @@ int EditorApplication::run() {
     if (!workspaceService.config().locale.empty()) {
         i18n.setLocale(workspaceService.config().locale);
     }
+    if (!workspaceService.config().theme.empty()) {
+        themeService.setTheme(workspaceService.config().theme);
+    }
+    themeService.loadWorkspaceOverrides(workspaceService.rootPath());
     gitService.refresh(workspaceService.rootPath());
 
     core::editor::EditorService editorService(fileSystem, &eventBus);
@@ -103,7 +113,8 @@ int EditorApplication::run() {
         &reviewService,
         &gitService,
         &githubService,
-        &buildService);
+        &buildService,
+        &themeService);
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
     cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
     core::ipc::MainThreadDispatcher mainDispatcher;
@@ -144,11 +155,17 @@ int EditorApplication::run() {
         });
 
     theme::ThemeEngine theme;
+    theme.applyTheme(themeService.activeTheme());
     WindowHost windowHost;
     if (!windowHost.initialize("SynapseCode", 1380, 860, theme)) {
         std::cerr << "Failed to initialize desktop window host.\n";
         return 1;
     }
+
+    eventBus.subscribe<core::events::ThemeChangedEvent>(
+        [&](const core::events::ThemeChangedEvent&) {
+            theme.applyTheme(themeService.activeTheme());
+        });
 
     widgets::BoxWidgets boxes(theme);
     layout::ResponsiveLayout responsiveLayout;
@@ -235,6 +252,7 @@ int EditorApplication::run() {
         buildService,
         boxes,
         theme);
+    views::ThemeSettingsView themeSettingsView(i18n, workspaceService, themeService, theme, boxes);
 
     windowHost.runLoop([&]() {
         mainDispatcher.drain();
@@ -374,8 +392,10 @@ int EditorApplication::run() {
         }
         ImGui::End();
 
+        themeSettingsView.renderModal(state.showThemeSettings);
+
         ImGui::PopStyleVar(2);
-    });
+    }, &theme);
 
     mainDispatcher.cancelAll();
     ipcServer.stop();

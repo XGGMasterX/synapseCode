@@ -18,7 +18,7 @@ public:
     WindowHost& operator=(const WindowHost&) = delete;
 
     bool initialize(const std::string& title, int width, int height, theme::ThemeEngine& theme);
-    void runLoop(const std::function<void()>& renderFrame);
+    void runLoop(const std::function<void()>& renderFrame, const theme::ThemeEngine* theme = nullptr);
     void shutdown();
 
 private:

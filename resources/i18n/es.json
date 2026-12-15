@@ -171,6 +171,12 @@
     "pushed": "Enviado",
     "committed": "Commit creado"
   },
+  "theme": {
+    "title": "Tema y Colores",
+    "menu_item": "Tema y Colores...",
+    "presets": "TEMAS PREDEFINIDOS",
+    "reset": "Restablecer"
+  },
   "github": {
     "section": "GITHUB",
     "account": "Cuenta",

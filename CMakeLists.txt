@@ -26,6 +26,7 @@ add_library(synapse_core STATIC
     src/core/build/AsyncBuildService.cpp
     src/core/ipc/MainThreadDispatcher.cpp
     src/core/ipc/UnixSocketIpc.cpp
+    src/core/theme/JsonThemeService.cpp
     src/core/editor/Document.cpp
     src/core/editor/CommandHistory.cpp
     src/core/editor/EditorService.cpp
@@ -95,6 +96,7 @@ if(SYNAPSE_BUILD_GUI)
         src/ui/views/BottomPanelView.cpp
         src/ui/views/AxAssistantView.cpp
         src/ui/views/StatusBarView.cpp
+        src/ui/views/ThemeSettingsView.cpp
         src/ui/app/WindowHost.cpp
         src/ui/app/EditorApplication.cpp
         src/ui/main.cpp
@@ -140,6 +142,7 @@ if(SYNAPSE_BUILD_TESTS)
         tests/DiffGitAndGitHubTests.cpp
         tests/BuildAndToolchainTests.cpp
         tests/IpcBridgeTests.cpp
+        tests/ThemeServiceTests.cpp
     )
 
     target_link_libraries(synapse_tests PRIVATE
