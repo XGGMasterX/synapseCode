@@ -11,7 +11,9 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace synapse::ui::views {
 
@@ -19,6 +21,7 @@ class ExplorerView final : public IView {
 public:
     ExplorerView(
         core::i18n::ILocalizationService& i18n,
+        const core::filesystem::IFileSystem& fileSystem,
         core::project::WorkspaceService& workspace,
         core::editor::EditorService& editor,
         const core::diff::AgentChangeReviewService& reviewService,
@@ -27,14 +30,20 @@ public:
         const theme::ThemeEngine& theme,
         std::function<void()> onFileOpened = {});
 
+    void invalidateCache();
+    std::vector<std::filesystem::path> watchedDirectories() const;
+    bool consumeWatchListDirty() noexcept;
+
     void render(const ImVec2& size) override;
 
 private:
-    void renderEntry(const core::filesystem::FileEntry& entry, int depth);
-    bool matchesFilter(const core::filesystem::FileEntry& entry) const;
+    const std::vector<core::filesystem::FileEntry>& entriesFor(const std::filesystem::path& dir);
+    void renderDirectoryChildren(const std::filesystem::path& dir, int depth);
+    void renderFilteredMatches(const std::filesystem::path& dir, int depth, std::size_t& renderedCount);
     bool directoryHasPendingAgent(const std::filesystem::path& dirPath) const;
 
     core::i18n::ILocalizationService& i18n_;
+    const core::filesystem::IFileSystem& fileSystem_;
     core::project::WorkspaceService& workspace_;
     core::editor::EditorService& editor_;
     const core::diff::AgentChangeReviewService& reviewService_;
@@ -42,9 +51,12 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
     std::function<void()> onFileOpened_;
+
     std::string filterText_;
     std::string syncedRoot_;
+    bool watchListDirty_{true};
     std::unordered_set<std::string> expandedDirs_;
+    std::unordered_map<std::string, std::vector<core::filesystem::FileEntry>> dirCache_;
 };
 
 }

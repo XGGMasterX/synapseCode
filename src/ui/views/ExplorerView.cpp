@@ -19,6 +19,7 @@ std::string toLower(std::string value) {
 
 ExplorerView::ExplorerView(
     core::i18n::ILocalizationService& i18n,
+    const core::filesystem::IFileSystem& fileSystem,
     core::project::WorkspaceService& workspace,
     core::editor::EditorService& editor,
     const core::diff::AgentChangeReviewService& reviewService,
@@ -27,6 +28,7 @@ ExplorerView::ExplorerView(
     const theme::ThemeEngine& theme,
     std::function<void()> onFileOpened)
     : i18n_(i18n),
+      fileSystem_(fileSystem),
       workspace_(workspace),
       editor_(editor),
       reviewService_(reviewService),
@@ -35,22 +37,35 @@ ExplorerView::ExplorerView(
       theme_(theme),
       onFileOpened_(std::move(onFileOpened)) {}
 
-bool ExplorerView::matchesFilter(const core::filesystem::FileEntry& entry) const {
-    if (filterText_.empty()) {
-        return true;
-    }
-    const std::string needle = toLower(filterText_);
-    if (toLower(entry.name).find(needle) != std::string::npos) {
-        return true;
-    }
-    if (entry.isDirectory) {
-        for (const auto& child : entry.children) {
-            if (matchesFilter(child)) {
-                return true;
-            }
+void ExplorerView::invalidateCache() {
+    dirCache_.clear();
+    std::vector<std::string> missing;
+    for (const auto& dirPath : expandedDirs_) {
+        if (!fileSystem_.isDirectory(dirPath)) {
+            missing.push_back(dirPath);
         }
     }
-    return false;
+    for (const auto& dirPath : missing) {
+        expandedDirs_.erase(dirPath);
+        watchListDirty_ = true;
+    }
+}
+
+std::vector<std::filesystem::path> ExplorerView::watchedDirectories() const {
+    std::vector<std::filesystem::path> dirs;
+    if (!workspace_.rootPath().empty()) {
+        dirs.push_back(workspace_.rootPath());
+    }
+    for (const auto& dir : expandedDirs_) {
+        dirs.emplace_back(dir);
+    }
+    return dirs;
+}
+
+bool ExplorerView::consumeWatchListDirty() noexcept {
+    const bool dirty = watchListDirty_;
+    watchListDirty_ = false;
+    return dirty;
 }
 
 bool ExplorerView::directoryHasPendingAgent(const std::filesystem::path& dirPath) const {
@@ -64,83 +79,161 @@ bool ExplorerView::directoryHasPendingAgent(const std::filesystem::path& dirPath
     return false;
 }
 
-void ExplorerView::renderEntry(const core::filesystem::FileEntry& entry, int depth) {
-    if (!matchesFilter(entry)) {
-        return;
+const std::vector<core::filesystem::FileEntry>& ExplorerView::entriesFor(const std::filesystem::path& dir) {
+    const std::string key = dir.generic_string();
+    auto it = dirCache_.find(key);
+    if (it == dirCache_.end()) {
+        it = dirCache_.emplace(key, fileSystem_.listDirectory(dir, true)).first;
     }
+    return it->second;
+}
 
+void ExplorerView::renderDirectoryChildren(const std::filesystem::path& dir, int depth) {
     const auto& p = theme_.palette();
-    const std::string key = entry.path.generic_string();
+    const auto entries = entriesFor(dir);
 
-    if (entry.isDirectory) {
-        const bool expanded = !filterText_.empty() || expandedDirs_.contains(key);
-        const ImVec4* dirColor = nullptr;
-        std::string badge;
-        if (directoryHasPendingAgent(entry.path)) {
-            dirColor = &p.agentPending;
-            badge = "*";
-        } else {
-            const auto dirState = gitService_.directoryState(entry.path);
-            if (dirState == core::git::GitFileState::Deleted) {
-                dirColor = &p.gitDeleted;
-            } else if (dirState == core::git::GitFileState::Modified) {
-                dirColor = &p.gitModified;
-            } else if (dirState == core::git::GitFileState::Created) {
-                dirColor = &p.gitCreated;
-            }
-        }
-
-        if (boxes_.boxTreeRow("##dir_" + key, depth, entry.name, "", true, expanded, false, dirColor, badge)) {
-            if (expandedDirs_.contains(key)) {
-                expandedDirs_.erase(key);
+    for (const auto& entry : entries) {
+        const std::string key = entry.path.generic_string();
+        if (entry.isDirectory) {
+            const bool expanded = expandedDirs_.contains(key);
+            const ImVec4* dirColor = nullptr;
+            std::string badge;
+            if (directoryHasPendingAgent(entry.path)) {
+                dirColor = &p.agentPending;
+                badge = "*";
             } else {
-                expandedDirs_.insert(key);
+                const auto dirState = gitService_.directoryState(entry.path);
+                if (dirState == core::git::GitFileState::Deleted) {
+                    dirColor = &p.gitDeleted;
+                } else if (dirState == core::git::GitFileState::Modified) {
+                    dirColor = &p.gitModified;
+                } else if (dirState == core::git::GitFileState::Created) {
+                    dirColor = &p.gitCreated;
+                }
+            }
+
+            if (boxes_.boxTreeRow("##dir_" + key, depth, entry.name, "", true, expanded, false, dirColor, badge)) {
+                if (expanded) {
+                    expandedDirs_.erase(key);
+                } else {
+                    expandedDirs_.insert(key);
+                }
+                watchListDirty_ = true;
+            }
+            if (expandedDirs_.contains(key)) {
+                renderDirectoryChildren(entry.path, depth + 1);
+            }
+            continue;
+        }
+
+        const auto* active = editor_.activeDocument();
+        const bool selected = active != nullptr && active->path() == entry.path;
+        const std::string lang = core::editor::Document::detectLanguageId(entry.path);
+
+        const ImVec4* statusColor = nullptr;
+        std::string statusBadge;
+        if (reviewService_.hasPendingReview(entry.path)) {
+            statusColor = &p.agentPending;
+            statusBadge = "AI";
+        } else {
+            switch (gitService_.fileState(entry.path)) {
+                case core::git::GitFileState::Created:
+                    statusColor = &p.gitCreated;
+                    statusBadge = "A";
+                    break;
+                case core::git::GitFileState::Modified:
+                    statusColor = &p.gitModified;
+                    statusBadge = "M";
+                    break;
+                case core::git::GitFileState::Deleted:
+                    statusColor = &p.gitDeleted;
+                    statusBadge = "D";
+                    break;
+                case core::git::GitFileState::Conflicted:
+                    statusColor = &p.gitDeleted;
+                    statusBadge = "!";
+                    break;
+                case core::git::GitFileState::Unmodified:
+                default:
+                    break;
             }
         }
-        if (expanded) {
-            for (const auto& child : entry.children) {
-                renderEntry(child, depth + 1);
+
+        if (boxes_.boxTreeRow("##file_" + key, depth, entry.name, lang, false, false, selected, statusColor, statusBadge)) {
+            if (editor_.openFile(entry.path) && onFileOpened_) {
+                onFileOpened_();
             }
         }
+    }
+}
+
+void ExplorerView::renderFilteredMatches(
+    const std::filesystem::path& dir,
+    int depth,
+    std::size_t& renderedCount) {
+    constexpr std::size_t kMaxFilteredRows = 200;
+    if (depth > 16 || renderedCount >= kMaxFilteredRows) {
         return;
     }
 
-    const auto* active = editor_.activeDocument();
-    const bool selected = active != nullptr && active->path() == entry.path;
-    const std::string lang = core::editor::Document::detectLanguageId(entry.path);
+    const std::string needle = toLower(filterText_);
+    const auto& p = theme_.palette();
+    const auto entries = entriesFor(dir);
 
-    const ImVec4* statusColor = nullptr;
-    std::string statusBadge;
-    if (reviewService_.hasPendingReview(entry.path)) {
-        statusColor = &p.agentPending;
-        statusBadge = "AI";
-    } else {
-        switch (gitService_.fileState(entry.path)) {
-            case core::git::GitFileState::Created:
+    for (const auto& entry : entries) {
+        if (renderedCount >= kMaxFilteredRows) {
+            return;
+        }
+        if (entry.isDirectory) {
+            if (entry.name == "_deps" || entry.name == "node_modules") {
+                continue;
+            }
+            renderFilteredMatches(entry.path, depth + 1, renderedCount);
+            continue;
+        }
+        std::error_code ec;
+        const auto rel = std::filesystem::relative(entry.path, workspace_.rootPath(), ec);
+        const std::string displayName = ec ? entry.name : rel.generic_string();
+        if (toLower(displayName).find(needle) == std::string::npos) {
+            continue;
+        }
+
+        ++renderedCount;
+        const auto* active = editor_.activeDocument();
+        const bool selected = active != nullptr && active->path() == entry.path;
+        const std::string lang = core::editor::Document::detectLanguageId(entry.path);
+        const ImVec4* statusColor = nullptr;
+        std::string statusBadge;
+        if (reviewService_.hasPendingReview(entry.path)) {
+            statusColor = &p.agentPending;
+            statusBadge = "AI";
+        } else {
+            const auto st = gitService_.fileState(entry.path);
+            if (st == core::git::GitFileState::Created) {
                 statusColor = &p.gitCreated;
                 statusBadge = "A";
-                break;
-            case core::git::GitFileState::Modified:
+            } else if (st == core::git::GitFileState::Modified) {
                 statusColor = &p.gitModified;
                 statusBadge = "M";
-                break;
-            case core::git::GitFileState::Deleted:
+            } else if (st == core::git::GitFileState::Deleted) {
                 statusColor = &p.gitDeleted;
                 statusBadge = "D";
-                break;
-            case core::git::GitFileState::Conflicted:
-                statusColor = &p.gitDeleted;
-                statusBadge = "!";
-                break;
-            case core::git::GitFileState::Unmodified:
-            default:
-                break;
+            }
         }
-    }
 
-    if (boxes_.boxTreeRow("##file_" + key, depth, entry.name, lang, false, false, selected, statusColor, statusBadge)) {
-        if (editor_.openFile(entry.path) && onFileOpened_) {
-            onFileOpened_();
+        if (boxes_.boxTreeRow(
+                "##flt_" + entry.path.generic_string(),
+                0,
+                displayName,
+                lang,
+                false,
+                false,
+                selected,
+                statusColor,
+                statusBadge)) {
+            if (editor_.openFile(entry.path) && onFileOpened_) {
+                onFileOpened_();
+            }
         }
     }
 }
@@ -154,12 +247,14 @@ void ExplorerView::render(const ImVec2& size) {
     const std::string currentRoot = workspace_.rootPath().generic_string();
     if (syncedRoot_ != currentRoot) {
         syncedRoot_ = currentRoot;
+        dirCache_.clear();
         expandedDirs_.clear();
-        for (const auto& child : workspace_.fileTree().children) {
+        for (const auto& child : entriesFor(workspace_.rootPath())) {
             if (child.isDirectory && (child.name == "src" || child.name == "include" || child.name == "app")) {
                 expandedDirs_.insert(child.path.generic_string());
             }
         }
+        watchListDirty_ = true;
     }
 
     boxes_.boxHeaderBar(i18n_.translate("explorer.title"), workspace_.metadata().projectName);
@@ -176,32 +271,32 @@ void ExplorerView::render(const ImVec2& size) {
     const auto& p = theme_.palette();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 1.0f));
     ImGui::BeginChild("##ExplorerTreeScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
-    const auto& tree = workspace_.fileTree();
-    if (tree.children.empty()) {
+
+    const auto& rootEntries = entriesFor(workspace_.rootPath());
+    if (rootEntries.empty()) {
         ImGui::SetCursorPos(ImVec2(10.0f, 8.0f));
         ImGui::TextColored(p.textMuted, "%s", i18n_.translate("explorer.empty").c_str());
+    } else if (!filterText_.empty()) {
+        std::size_t rendered = 0;
+        renderFilteredMatches(workspace_.rootPath(), 0, rendered);
     } else {
-        for (const auto& child : tree.children) {
-            renderEntry(child, 0);
-        }
+        renderDirectoryChildren(workspace_.rootPath(), 0);
         for (const auto& gitFile : gitService_.summary().files) {
             if (gitFile.effectiveState == core::git::GitFileState::Deleted) {
-                if (filterText_.empty() ||
-                    toLower(gitFile.relativePath).find(toLower(filterText_)) != std::string::npos) {
-                    boxes_.boxTreeRow(
-                        "##del_" + gitFile.relativePath,
-                        0,
-                        gitFile.relativePath,
-                        core::editor::Document::detectLanguageId(gitFile.absolutePath),
-                        false,
-                        false,
-                        false,
-                        &p.gitDeleted,
-                        "D");
-                }
+                boxes_.boxTreeRow(
+                    "##del_" + gitFile.relativePath,
+                    0,
+                    gitFile.relativePath,
+                    core::editor::Document::detectLanguageId(gitFile.absolutePath),
+                    false,
+                    false,
+                    false,
+                    &p.gitDeleted,
+                    "D");
             }
         }
     }
+
     ImGui::EndChild();
     ImGui::PopStyleVar();
 

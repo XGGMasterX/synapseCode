@@ -10,6 +10,7 @@
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/events/EventBus.hpp"
 #include "synapse/core/events/Events.hpp"
+#include "synapse/core/filesystem/DirectoryWatcher.hpp"
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
 #include "synapse/core/git/GitCliService.hpp"
 #include "synapse/core/github/GhCliGitHubService.hpp"
@@ -211,6 +212,7 @@ int EditorApplication::run() {
         [&]() { gitService.refresh(workspaceService.rootPath()); });
     views::ExplorerView explorerView(
         i18n,
+        fileSystem,
         workspaceService,
         editorService,
         reviewService,
@@ -222,6 +224,8 @@ int EditorApplication::run() {
                 state.compactTab = layout::CompactTab::Editor;
             }
         });
+    core::filesystem::InotifyDirectoryWatcher dirWatcher;
+    double lastPeriodicSync = 0.0;
     views::SearchView searchView(
         i18n,
         workspaceService,
@@ -273,6 +277,19 @@ int EditorApplication::run() {
 
     windowHost.runLoop([&]() {
         mainDispatcher.drain();
+        if (explorerView.consumeWatchListDirty()) {
+            dirWatcher.syncWatchedDirectories(explorerView.watchedDirectories());
+        }
+        const double now = ImGui::GetTime();
+        const bool fsChanged = dirWatcher.pollChanges();
+        if (fsChanged || (now - lastPeriodicSync) >= 2.0) {
+            lastPeriodicSync = now;
+            explorerView.invalidateCache();
+            if (fsChanged) {
+                dirWatcher.syncWatchedDirectories(explorerView.watchedDirectories());
+                gitService.refresh(workspaceService.rootPath());
+            }
+        }
         const ImGuiIO& io = ImGui::GetIO();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
             if (editorService.saveActive() && editorService.activeDocument() != nullptr) {
