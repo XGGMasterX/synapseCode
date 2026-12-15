@@ -7,35 +7,58 @@
 
 namespace synapse::ui::widgets {
 
+enum class ActivityIcon {
+    Explorer,
+    Search,
+    Project,
+    Ax
+};
+
+enum class PaneIcon {
+    LeftSidebar,
+    BottomPanel,
+    RightSidebar
+};
+
 class BoxWidgets {
 public:
     explicit BoxWidgets(const theme::ThemeEngine& theme);
 
-    bool beginPanelBox(const char* id, const ImVec2& size, bool scrollable = true) const;
-    void endPanelBox() const;
+    bool beginBox(
+        const char* id,
+        const ImVec2& size,
+        bool scrollable = false,
+        ImVec2 padding = ImVec2(0.0f, 0.0f)) const;
+    void endBox() const;
 
-    bool beginCardBox(const char* id, const ImVec2& size = ImVec2(0.0f, 0.0f)) const;
-    void endCardBox() const;
+    bool beginSubBox(
+        const char* id,
+        const ImVec2& size = ImVec2(0.0f, 0.0f),
+        ImVec2 padding = ImVec2(8.0f, 6.0f)) const;
+    void endSubBox() const;
 
-    void sectionHeader(const std::string& title, const std::string& badge = {}) const;
+    void boxHeaderBar(const std::string& title, const std::string& rightMeta = {}) const;
+    bool boxCollapsibleSection(const std::string& id, const std::string& title, bool& open) const;
 
     bool boxButton(
         const std::string& label,
-        const ImVec2& size = ImVec2(0.0f, 30.0f),
-        bool primary = false,
+        const ImVec2& size = ImVec2(0.0f, 24.0f),
+        bool active = false,
         bool disabled = false) const;
 
-    bool boxToggle(
-        const std::string& label,
-        bool active,
-        const ImVec2& size = ImVec2(0.0f, 30.0f)) const;
+    bool boxMenuButton(const std::string& label, bool active = false) const;
 
-    bool boxTile(
+    bool boxActivityButton(
         const std::string& id,
-        const std::string& title,
-        const std::string& subtitle,
-        bool selected,
-        float height = 34.0f) const;
+        ActivityIcon icon,
+        const std::string& tooltip,
+        bool active) const;
+
+    bool boxPaneToggle(
+        const std::string& id,
+        PaneIcon icon,
+        const std::string& tooltip,
+        bool active) const;
 
     bool boxTab(
         const std::string& id,
@@ -44,14 +67,35 @@ public:
         bool dirty,
         bool* closeRequested = nullptr) const;
 
-    void badge(const std::string& text, const ImVec4& accentColor) const;
-
-    void metricTile(
+    bool boxTreeRow(
+        const std::string& id,
+        int depth,
         const std::string& label,
-        const std::string& value,
-        float width = 0.0f) const;
+        const std::string& languageId,
+        bool isDirectory,
+        bool expanded,
+        bool selected) const;
+
+    bool boxListRow(
+        const std::string& id,
+        const std::string& primary,
+        const std::string& secondary,
+        bool selected) const;
+
+    void boxKeyValueRow(const std::string& key, const std::string& value) const;
+
+    bool statusSegment(
+        const std::string& id,
+        const std::string& text,
+        bool clickable = false,
+        bool emphasized = false) const;
+
+    bool verticalSplitter(const char* id, float height, float& deltaX) const;
+    bool horizontalSplitter(const char* id, float width, float& deltaY) const;
 
 private:
+    ImVec4 fileIconColor(const std::string& languageId) const;
+
     const theme::ThemeEngine& theme_;
 };
 

@@ -22,13 +22,13 @@ std::filesystem::path findFirstExistingFont(const std::vector<const char*>& cand
 
 void ThemeEngine::applyStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowPadding = ImVec2(10.0f, 10.0f);
-    style.FramePadding = ImVec2(10.0f, 6.0f);
-    style.CellPadding = ImVec2(8.0f, 6.0f);
-    style.ItemSpacing = ImVec2(8.0f, 8.0f);
-    style.ItemInnerSpacing = ImVec2(6.0f, 6.0f);
-    style.ScrollbarSize = 11.0f;
-    style.GrabMinSize = 10.0f;
+    style.WindowPadding = ImVec2(6.0f, 6.0f);
+    style.FramePadding = ImVec2(8.0f, 4.0f);
+    style.CellPadding = ImVec2(6.0f, 4.0f);
+    style.ItemSpacing = ImVec2(6.0f, 4.0f);
+    style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
+    style.ScrollbarSize = 10.0f;
+    style.GrabMinSize = 8.0f;
 
     style.WindowBorderSize = 1.0f;
     style.ChildBorderSize = 1.0f;
@@ -37,52 +37,52 @@ void ThemeEngine::applyStyle() {
     style.TabBorderSize = 1.0f;
 
     style.WindowRounding = 0.0f;
-    style.ChildRounding = 6.0f;
-    style.FrameRounding = 5.0f;
-    style.PopupRounding = 6.0f;
-    style.ScrollbarRounding = 6.0f;
-    style.GrabRounding = 4.0f;
-    style.TabRounding = 5.0f;
+    style.ChildRounding = 3.0f;
+    style.FrameRounding = 3.0f;
+    style.PopupRounding = 4.0f;
+    style.ScrollbarRounding = 3.0f;
+    style.GrabRounding = 2.0f;
+    style.TabRounding = 2.0f;
 
     ImVec4* colors = style.Colors;
     colors[ImGuiCol_Text] = palette_.textPrimary;
     colors[ImGuiCol_TextDisabled] = palette_.textMuted;
     colors[ImGuiCol_WindowBg] = palette_.canvasBg;
-    colors[ImGuiCol_ChildBg] = palette_.panelBg;
-    colors[ImGuiCol_PopupBg] = palette_.cardBg;
+    colors[ImGuiCol_ChildBg] = palette_.boxBg;
+    colors[ImGuiCol_PopupBg] = palette_.headerBg;
     colors[ImGuiCol_Border] = palette_.borderSubtle;
     colors[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
 
     colors[ImGuiCol_FrameBg] = palette_.inputBg;
-    colors[ImGuiCol_FrameBgHovered] = palette_.cardHoverBg;
-    colors[ImGuiCol_FrameBgActive] = palette_.cardActiveBg;
+    colors[ImGuiCol_FrameBgHovered] = palette_.elevatedBg;
+    colors[ImGuiCol_FrameBgActive] = palette_.activeBg;
 
-    colors[ImGuiCol_TitleBg] = palette_.panelBg;
-    colors[ImGuiCol_TitleBgActive] = palette_.panelBg;
-    colors[ImGuiCol_TitleBgCollapsed] = palette_.panelBg;
+    colors[ImGuiCol_TitleBg] = palette_.headerBg;
+    colors[ImGuiCol_TitleBgActive] = palette_.headerBg;
+    colors[ImGuiCol_TitleBgCollapsed] = palette_.headerBg;
 
-    colors[ImGuiCol_ScrollbarBg] = palette_.panelBg;
+    colors[ImGuiCol_ScrollbarBg] = palette_.boxBg;
     colors[ImGuiCol_ScrollbarGrab] = palette_.borderSubtle;
     colors[ImGuiCol_ScrollbarGrabHovered] = palette_.borderStrong;
-    colors[ImGuiCol_ScrollbarGrabActive] = palette_.accent;
+    colors[ImGuiCol_ScrollbarGrabActive] = palette_.textMuted;
 
     colors[ImGuiCol_CheckMark] = palette_.accent;
-    colors[ImGuiCol_SliderGrab] = palette_.accent;
+    colors[ImGuiCol_SliderGrab] = palette_.borderStrong;
     colors[ImGuiCol_SliderGrabActive] = palette_.accent;
 
-    colors[ImGuiCol_Button] = palette_.cardBg;
-    colors[ImGuiCol_ButtonHovered] = palette_.cardHoverBg;
-    colors[ImGuiCol_ButtonActive] = palette_.cardActiveBg;
+    colors[ImGuiCol_Button] = palette_.elevatedBg;
+    colors[ImGuiCol_ButtonHovered] = palette_.hoverBg;
+    colors[ImGuiCol_ButtonActive] = palette_.activeBg;
 
-    colors[ImGuiCol_Header] = palette_.cardBg;
-    colors[ImGuiCol_HeaderHovered] = palette_.cardHoverBg;
-    colors[ImGuiCol_HeaderActive] = palette_.cardActiveBg;
+    colors[ImGuiCol_Header] = palette_.elevatedBg;
+    colors[ImGuiCol_HeaderHovered] = palette_.hoverBg;
+    colors[ImGuiCol_HeaderActive] = palette_.activeBg;
 
     colors[ImGuiCol_Separator] = palette_.borderSubtle;
     colors[ImGuiCol_SeparatorHovered] = palette_.borderStrong;
     colors[ImGuiCol_SeparatorActive] = palette_.accent;
 
-    colors[ImGuiCol_TextSelectedBg] = palette_.accentSoft;
+    colors[ImGuiCol_TextSelectedBg] = palette_.editorSelection;
 }
 
 void ThemeEngine::loadFonts(float uiFontSize, float codeFontSize) {
