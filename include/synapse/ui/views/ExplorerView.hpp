@@ -41,6 +41,7 @@ private:
     void renderDirectoryChildren(const std::filesystem::path& dir, int depth);
     void renderFilteredMatches(const std::filesystem::path& dir, int depth, std::size_t& renderedCount);
     bool directoryHasPendingAgent(const std::filesystem::path& dirPath) const;
+    void syncConfigRootInput();
 
     core::i18n::ILocalizationService& i18n_;
     const core::filesystem::IFileSystem& fileSystem_;
@@ -53,7 +54,10 @@ private:
     std::function<void()> onFileOpened_;
 
     std::string filterText_;
+    std::string configRootInput_;
     std::string syncedRoot_;
+    std::string syncedProjectRoot_;
+    std::filesystem::path browseRoot_;
     bool watchListDirty_{true};
     std::unordered_set<std::string> expandedDirs_;
     std::unordered_map<std::string, std::vector<core::filesystem::FileEntry>> dirCache_;

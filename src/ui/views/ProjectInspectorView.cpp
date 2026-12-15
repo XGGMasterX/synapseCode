@@ -33,7 +33,7 @@ void ProjectInspectorView::syncFromWorkspace() {
     agentCliInput_ = cfg.agentCliCommand;
     tabSizeInput_ = cfg.tabSize;
     detectedToolchain_ = buildService_.detectToolchain();
-    syncedRoot_ = workspace_.rootPath().generic_string();
+    syncedRoot_ = workspace_.rootPath().generic_string() + "|" + workspace_.projectRoot().generic_string();
 }
 
 void ProjectInspectorView::render(const ImVec2& size) {
@@ -42,7 +42,8 @@ void ProjectInspectorView::render(const ImVec2& size) {
         return;
     }
 
-    if (syncedRoot_ != workspace_.rootPath().generic_string()) {
+    const std::string syncKey = workspace_.rootPath().generic_string() + "|" + workspace_.projectRoot().generic_string();
+    if (syncedRoot_ != syncKey) {
         syncFromWorkspace();
     }
 
@@ -88,6 +89,13 @@ void ProjectInspectorView::render(const ImVec2& size) {
                 meta.languageStandard.empty() ? i18n_.translate("project.none_detected") : meta.languageStandard);
             if (!meta.version.empty()) {
                 boxes_.boxKeyValueRow("Version", meta.version);
+            }
+            if (workspace_.projectRoot() != workspace_.rootPath()) {
+                std::error_code ec;
+                const auto rel = std::filesystem::relative(workspace_.projectRoot(), workspace_.rootPath(), ec);
+                boxes_.boxKeyValueRow(
+                    i18n_.translate("explorer.config_root_label"),
+                    ec ? workspace_.projectRoot().filename().string() : rel.generic_string());
             }
             ImGui::Spacing();
         }

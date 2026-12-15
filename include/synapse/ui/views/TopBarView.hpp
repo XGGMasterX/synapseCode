@@ -29,6 +29,7 @@ struct WorkbenchState {
     layout::CompactTab compactTab{layout::CompactTab::Editor};
     layout::Breakpoint breakpoint{layout::Breakpoint::Wide};
     std::string workspaceInput;
+    std::string projectRootInput;
     std::string statusBanner;
     float leftSidebarWidth{250.0f};
     float rightSidebarWidth{330.0f};

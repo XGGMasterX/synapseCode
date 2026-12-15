@@ -35,13 +35,20 @@
     "ax_panel": "AX",
     "panel_bottom": "CLI",
     "language": "Lang",
-    "workspace_path_placeholder": "Open workspace path..."
+    "workspace_path_placeholder": "Workspace / repository root path...",
+    "workspace_root_label": "Workspace Root",
+    "config_root_label": "Build Config Path (CMake / Gradle, optional)",
+    "config_root_placeholder": "Auto-detect or subfolder (e.g. FunshiEngineGL)"
   },
   "explorer": {
     "title": "EXPLORER",
     "empty": "No files found in workspace.",
     "filter_placeholder": "Filter files...",
-    "files_count": "{count} files"
+    "files_count": "{count} files",
+    "parent_tooltip": "Go up one directory",
+    "return_workspace": "WS",
+    "config_root_label": "Build Config",
+    "config_root_placeholder": "auto or subfolder..."
   },
   "search": {
     "title": "SEARCH",

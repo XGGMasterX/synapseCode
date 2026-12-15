@@ -165,25 +165,41 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
 
     if (openWorkspacePopupRequested_) {
         state.workspaceInput = workspace_.rootPath().generic_string();
+        state.projectRootInput = workspace_.config().projectRoot == "auto"
+                                     ? ""
+                                     : workspace_.config().projectRoot;
         ImGui::OpenPopup("##OpenWorkspaceModal");
         openWorkspacePopupRequested_ = false;
     }
 
     if (ImGui::BeginPopup("##OpenWorkspaceModal")) {
-        ImGui::TextColored(p.textSecondary, "%s", i18n_.translate("topbar.workspace").c_str());
-        ImGui::SetNextItemWidth(320.0f);
-        const std::string hint = i18n_.translate("topbar.workspace_path_placeholder");
+        ImGui::TextColored(p.textSecondary, "%s", i18n_.translate("topbar.workspace_root_label").c_str());
+        ImGui::SetNextItemWidth(380.0f);
+        const std::string wsHint = i18n_.translate("topbar.workspace_path_placeholder");
         bool submit = ImGui::InputTextWithHint(
             "##ModalWsPath",
-            hint.c_str(),
+            wsHint.c_str(),
             &state.workspaceInput,
             ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::SameLine();
-        if (boxes_.boxButton(i18n_.translate("topbar.open_workspace") + "##ModalOpenBtn", ImVec2(0.0f, 24.0f), true)) {
+
+        ImGui::Spacing();
+        ImGui::TextColored(p.textSecondary, "%s", i18n_.translate("topbar.config_root_label").c_str());
+        ImGui::SetNextItemWidth(380.0f);
+        const std::string cfgHint = i18n_.translate("topbar.config_root_placeholder");
+        if (ImGui::InputTextWithHint(
+                "##ModalCfgPath",
+                cfgHint.c_str(),
+                &state.projectRootInput,
+                ImGuiInputTextFlags_EnterReturnsTrue)) {
+            submit = true;
+        }
+
+        ImGui::Spacing();
+        if (boxes_.boxButton(i18n_.translate("topbar.open_workspace") + "##ModalOpenBtn", ImVec2(-1.0f, 24.0f), true)) {
             submit = true;
         }
         if (submit && !state.workspaceInput.empty()) {
-            if (workspace_.openWorkspace(state.workspaceInput)) {
+            if (workspace_.openWorkspace(state.workspaceInput, state.projectRootInput)) {
                 state.statusBanner = i18n_.translate("status.workspace_ready");
                 ImGui::CloseCurrentPopup();
             }

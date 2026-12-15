@@ -15,6 +15,20 @@ std::string toLower(std::string value) {
     return value;
 }
 
+std::string displayRelativeOrFull(
+    const std::filesystem::path& base,
+    const std::filesystem::path& target) {
+    if (target.empty()) {
+        return ".";
+    }
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(target, base, ec);
+    if (!ec && !rel.empty() && rel.generic_string().rfind("..", 0) != 0) {
+        return rel.generic_string();
+    }
+    return target.generic_string();
+}
+
 }
 
 ExplorerView::ExplorerView(
@@ -37,8 +51,17 @@ ExplorerView::ExplorerView(
       theme_(theme),
       onFileOpened_(std::move(onFileOpened)) {}
 
+void ExplorerView::syncConfigRootInput() {
+    syncedProjectRoot_ = workspace_.projectRoot().generic_string();
+    configRootInput_ = displayRelativeOrFull(workspace_.rootPath(), workspace_.projectRoot());
+}
+
 void ExplorerView::invalidateCache() {
     dirCache_.clear();
+    if (!browseRoot_.empty() && !fileSystem_.isDirectory(browseRoot_)) {
+        browseRoot_ = workspace_.rootPath();
+        watchListDirty_ = true;
+    }
     std::vector<std::string> missing;
     for (const auto& dirPath : expandedDirs_) {
         if (!fileSystem_.isDirectory(dirPath)) {
@@ -53,7 +76,10 @@ void ExplorerView::invalidateCache() {
 
 std::vector<std::filesystem::path> ExplorerView::watchedDirectories() const {
     std::vector<std::filesystem::path> dirs;
-    if (!workspace_.rootPath().empty()) {
+    if (!browseRoot_.empty()) {
+        dirs.push_back(browseRoot_);
+    }
+    if (!workspace_.rootPath().empty() && workspace_.rootPath() != browseRoot_) {
         dirs.push_back(workspace_.rootPath());
     }
     for (const auto& dir : expandedDirs_) {
@@ -192,7 +218,7 @@ void ExplorerView::renderFilteredMatches(
             continue;
         }
         std::error_code ec;
-        const auto rel = std::filesystem::relative(entry.path, workspace_.rootPath(), ec);
+        const auto rel = std::filesystem::relative(entry.path, browseRoot_, ec);
         const std::string displayName = ec ? entry.name : rel.generic_string();
         if (toLower(displayName).find(needle) == std::string::npos) {
             continue;
@@ -247,52 +273,127 @@ void ExplorerView::render(const ImVec2& size) {
     const std::string currentRoot = workspace_.rootPath().generic_string();
     if (syncedRoot_ != currentRoot) {
         syncedRoot_ = currentRoot;
+        browseRoot_ = workspace_.rootPath();
         dirCache_.clear();
         expandedDirs_.clear();
-        for (const auto& child : entriesFor(workspace_.rootPath())) {
+        for (const auto& child : entriesFor(browseRoot_)) {
             if (child.isDirectory && (child.name == "src" || child.name == "include" || child.name == "app")) {
                 expandedDirs_.insert(child.path.generic_string());
             }
         }
+        syncConfigRootInput();
         watchListDirty_ = true;
     }
+    if (syncedProjectRoot_ != workspace_.projectRoot().generic_string()) {
+        syncConfigRootInput();
+    }
 
-    boxes_.boxHeaderBar(i18n_.translate("explorer.title"), workspace_.metadata().projectName);
+    const std::string headerDir = browseRoot_.filename().empty()
+                                      ? browseRoot_.generic_string()
+                                      : browseRoot_.filename().string();
+    boxes_.boxHeaderBar(i18n_.translate("explorer.title"), headerDir);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
-    ImGui::BeginChild("##ExplorerFilterWrap", ImVec2(0.0f, 34.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    const auto& p = theme_.palette();
+    const bool atWorkspaceRoot = (browseRoot_ == workspace_.rootPath());
+    const bool hasParent = browseRoot_.has_parent_path() && browseRoot_.parent_path() != browseRoot_;
+
+    ImGui::BeginChild("##ExplorerNavWrap", ImVec2(0.0f, 92.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     ImGui::SetCursorPos(ImVec2(6.0f, 5.0f));
+    if (boxes_.boxButton("..##NavParent", ImVec2(32.0f, 22.0f), false, !hasParent)) {
+        const auto prevDir = browseRoot_;
+        browseRoot_ = browseRoot_.parent_path();
+        expandedDirs_.insert(prevDir.generic_string());
+        dirCache_.clear();
+        watchListDirty_ = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", i18n_.translate("explorer.parent_tooltip").c_str());
+    }
+
+    if (!atWorkspaceRoot) {
+        ImGui::SameLine(0.0f, 4.0f);
+        if (boxes_.boxButton(i18n_.translate("explorer.return_workspace") + "##NavHome", ImVec2(0.0f, 22.0f), true)) {
+            browseRoot_ = workspace_.rootPath();
+            dirCache_.clear();
+            watchListDirty_ = true;
+        }
+    }
+
+    ImGui::SameLine(0.0f, 6.0f);
     ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 6.0f, 40.0f));
     const std::string hint = i18n_.translate("explorer.filter_placeholder");
     ImGui::InputTextWithHint("##FileFilter", hint.c_str(), &filterText_);
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
 
-    const auto& p = theme_.palette();
+    ImGui::SetCursorPos(ImVec2(6.0f, 34.0f));
+    ImGui::TextColored(p.textMuted, "%s", i18n_.translate("explorer.config_root_label").c_str());
+
+    const auto& discovered = workspace_.discoveredProjectRoots();
+    const bool hasMultiple = discovered.size() > 1;
+    const float pickerBtnW = hasMultiple ? 26.0f : 0.0f;
+
+    ImGui::SetCursorPos(ImVec2(6.0f, 52.0f));
+    ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 6.0f - pickerBtnW - (hasMultiple ? 4.0f : 0.0f), 60.0f));
+    const std::string cfgHint = i18n_.translate("explorer.config_root_placeholder");
+    if (ImGui::InputTextWithHint(
+            "##ConfigRootInput",
+            cfgHint.c_str(),
+            &configRootInput_,
+            ImGuiInputTextFlags_EnterReturnsTrue)) {
+        workspace_.setProjectRoot(configRootInput_);
+        syncConfigRootInput();
+    }
+    if (hasMultiple) {
+        ImGui::SameLine(0.0f, 4.0f);
+        if (boxes_.boxButton("v##PickCfgRoot", ImVec2(pickerBtnW, 22.0f))) {
+            ImGui::OpenPopup("##DiscoveredRootsPopup");
+        }
+        if (ImGui::BeginPopup("##DiscoveredRootsPopup")) {
+            for (const auto& candidate : discovered) {
+                const std::string rel = displayRelativeOrFull(workspace_.rootPath(), candidate);
+                const bool isActive = (candidate == workspace_.projectRoot());
+                if (ImGui::MenuItem(rel.c_str(), nullptr, isActive)) {
+                    workspace_.setProjectRoot(rel);
+                    syncConfigRootInput();
+                }
+            }
+            ImGui::EndPopup();
+        }
+    }
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 navPos = ImGui::GetWindowPos();
+    draw->AddLine(
+        ImVec2(navPos.x, navPos.y + 91.0f),
+        ImVec2(navPos.x + ImGui::GetWindowWidth(), navPos.y + 91.0f),
+        ImGui::GetColorU32(p.borderSubtle));
+    ImGui::EndChild();
+
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 1.0f));
     ImGui::BeginChild("##ExplorerTreeScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
 
-    const auto& rootEntries = entriesFor(workspace_.rootPath());
+    const auto& rootEntries = entriesFor(browseRoot_);
     if (rootEntries.empty()) {
         ImGui::SetCursorPos(ImVec2(10.0f, 8.0f));
         ImGui::TextColored(p.textMuted, "%s", i18n_.translate("explorer.empty").c_str());
     } else if (!filterText_.empty()) {
         std::size_t rendered = 0;
-        renderFilteredMatches(workspace_.rootPath(), 0, rendered);
+        renderFilteredMatches(browseRoot_, 0, rendered);
     } else {
-        renderDirectoryChildren(workspace_.rootPath(), 0);
-        for (const auto& gitFile : gitService_.summary().files) {
-            if (gitFile.effectiveState == core::git::GitFileState::Deleted) {
-                boxes_.boxTreeRow(
-                    "##del_" + gitFile.relativePath,
-                    0,
-                    gitFile.relativePath,
-                    core::editor::Document::detectLanguageId(gitFile.absolutePath),
-                    false,
-                    false,
-                    false,
-                    &p.gitDeleted,
-                    "D");
+        renderDirectoryChildren(browseRoot_, 0);
+        if (atWorkspaceRoot) {
+            for (const auto& gitFile : gitService_.summary().files) {
+                if (gitFile.effectiveState == core::git::GitFileState::Deleted) {
+                    boxes_.boxTreeRow(
+                        "##del_" + gitFile.relativePath,
+                        0,
+                        gitFile.relativePath,
+                        core::editor::Document::detectLanguageId(gitFile.absolutePath),
+                        false,
+                        false,
+                        false,
+                        &p.gitDeleted,
+                        "D");
+                }
             }
         }
     }

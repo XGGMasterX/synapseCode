@@ -35,13 +35,20 @@
     "ax_panel": "AX",
     "panel_bottom": "CLI",
     "language": "Idioma",
-    "workspace_path_placeholder": "Abrir ruta de proyecto..."
+    "workspace_path_placeholder": "Ruta raiz del proyecto / repositorio...",
+    "workspace_root_label": "Ruta del Workspace",
+    "config_root_label": "Ruta de Configuracion Build (CMake / Gradle, opcional)",
+    "config_root_placeholder": "Auto-detectar o subcarpeta (ej. FunshiEngineGL)"
   },
   "explorer": {
     "title": "EXPLORADOR",
     "empty": "No se encontraron archivos en el directorio.",
     "filter_placeholder": "Filtrar archivos...",
-    "files_count": "{count} archivos"
+    "files_count": "{count} archivos",
+    "parent_tooltip": "Subir un nivel de directorio",
+    "return_workspace": "WS",
+    "config_root_label": "Config Build",
+    "config_root_placeholder": "auto o subcarpeta..."
   },
   "search": {
     "title": "BUSCAR",
