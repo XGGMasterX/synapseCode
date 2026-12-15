@@ -47,7 +47,7 @@ bool WindowHost::initialize(const std::string& title, int width, int height, the
     io.IniFilename = nullptr;
 
     theme.applyStyle();
-    theme.loadFonts(15.0f, 15.0f);
+    theme.loadFonts(14.0f, 14.5f);
 
     ImGui_ImplGlfw_InitForOpenGL(window_, true);
     ImGui_ImplOpenGL3_Init(glslVersion);
@@ -70,7 +70,7 @@ void WindowHost::runLoop(const std::function<void()>& renderFrame) {
         int displayH = 0;
         glfwGetFramebufferSize(window_, &displayW, &displayH);
         glViewport(0, 0, displayW, displayH);
-        glClearColor(0.067f, 0.075f, 0.094f, 1.0f);
+        glClearColor(0.071f, 0.071f, 0.078f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 

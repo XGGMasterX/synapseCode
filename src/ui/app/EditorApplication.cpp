@@ -1,4 +1,5 @@
 #include "synapse/ui/app/EditorApplication.hpp"
+#include "synapse/cli/CliDispatcher.hpp"
 #include "synapse/core/ax/AgentToolRegistry.hpp"
 #include "synapse/core/ax/BuiltInAgentTools.hpp"
 #include "synapse/core/ax/CliBridgeAgentProvider.hpp"
@@ -14,14 +15,18 @@
 #include "synapse/ui/app/WindowHost.hpp"
 #include "synapse/ui/layout/ResponsiveLayout.hpp"
 #include "synapse/ui/theme/ThemeEngine.hpp"
+#include "synapse/ui/views/ActivityBarView.hpp"
 #include "synapse/ui/views/AxAssistantView.hpp"
+#include "synapse/ui/views/BottomPanelView.hpp"
 #include "synapse/ui/views/CodeEditorView.hpp"
 #include "synapse/ui/views/ExplorerView.hpp"
 #include "synapse/ui/views/ProjectInspectorView.hpp"
+#include "synapse/ui/views/SearchView.hpp"
 #include "synapse/ui/views/StatusBarView.hpp"
 #include "synapse/ui/views/TopBarView.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
 
+#include <algorithm>
 #include <imgui.h>
 #include <iostream>
 #include <memory>
@@ -68,10 +73,11 @@ int EditorApplication::run() {
     core::ax::AgentToolRegistry toolRegistry(&eventBus);
     core::ax::registerBuiltInAgentTools(toolRegistry, fileSystem, workspaceService, &editorService);
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
+    cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
 
     theme::ThemeEngine theme;
     WindowHost windowHost;
-    if (!windowHost.initialize("SynapseCode", 1440, 880, theme)) {
+    if (!windowHost.initialize("SynapseCode", 1380, 860, theme)) {
         std::cerr << "Failed to initialize desktop window host.\n";
         return 1;
     }
@@ -79,11 +85,12 @@ int EditorApplication::run() {
     widgets::BoxWidgets boxes(theme);
     layout::ResponsiveLayout responsiveLayout;
 
-    views::TopBarState topBarState;
-    topBarState.workspaceInput = workspaceService.rootPath().generic_string();
-    topBarState.statusBanner = i18n.translate("status.workspace_ready");
+    views::WorkbenchState state;
+    state.workspaceInput = workspaceService.rootPath().generic_string();
 
     views::TopBarView topBarView(i18n, workspaceService, editorService, boxes, theme);
+    views::ActivityBarView activityBarView(i18n, boxes);
+    views::CodeEditorView codeEditorView(i18n, workspaceService, editorService, syntaxRegistry, boxes, theme);
     views::ExplorerView explorerView(
         i18n,
         workspaceService,
@@ -91,12 +98,25 @@ int EditorApplication::run() {
         boxes,
         theme,
         [&]() {
-            if (topBarState.breakpoint == layout::Breakpoint::Compact) {
-                topBarState.compactTab = layout::CompactTab::Editor;
+            if (state.breakpoint == layout::Breakpoint::Compact) {
+                state.compactTab = layout::CompactTab::Editor;
             }
         });
-    views::CodeEditorView codeEditorView(i18n, editorService, syntaxRegistry, boxes, theme);
+    views::SearchView searchView(
+        i18n,
+        workspaceService,
+        editorService,
+        toolRegistry,
+        boxes,
+        theme,
+        [&](std::size_t line) {
+            codeEditorView.jumpToLine(line);
+            if (state.breakpoint == layout::Breakpoint::Compact) {
+                state.compactTab = layout::CompactTab::Editor;
+            }
+        });
     views::ProjectInspectorView projectView(i18n, workspaceService, boxes, theme);
+    views::BottomPanelView bottomPanelView(i18n, cliDispatcher, toolRegistry, boxes, theme);
     views::AxAssistantView axView(i18n, workspaceService, editorService, toolRegistry, agentProvider, boxes, theme);
     views::StatusBarView statusBarView(i18n, workspaceService, editorService, boxes, theme);
 
@@ -104,7 +124,7 @@ int EditorApplication::run() {
         const ImGuiIO& io = ImGui::GetIO();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
             if (editorService.saveActive() && editorService.activeDocument() != nullptr) {
-                topBarState.statusBanner = i18n.format(
+                state.statusBanner = i18n.format(
                     "status.file_saved",
                     {{"file", editorService.activeDocument()->displayName()}});
             }
@@ -128,21 +148,31 @@ int EditorApplication::run() {
 
         const auto metrics = responsiveLayout.compute(
             viewport->WorkSize,
-            topBarState.showLeftPanel,
-            topBarState.showRightPanel);
-        topBarState.breakpoint = metrics.breakpoint;
+            state.showLeftSidebar,
+            state.showRightSidebar,
+            state.showBottomPanel,
+            state.leftSidebarWidth,
+            state.rightSidebarWidth,
+            state.bottomPanelHeight);
+        state.breakpoint = metrics.breakpoint;
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(metrics.outerPadding, metrics.outerPadding));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(metrics.gap, metrics.gap));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, metrics.gap));
 
         if (ImGui::Begin("##SynapseRootWindow", nullptr, rootFlags)) {
-            topBarView.render(ImVec2(0.0f, metrics.topBarHeight), topBarState);
+            topBarView.render(ImVec2(0.0f, metrics.topBarHeight), state);
+
+            activityBarView.render(ImVec2(metrics.activityBarWidth, metrics.workspaceHeight), state);
+            ImGui::SameLine(0.0f, metrics.gap);
 
             if (metrics.breakpoint == layout::Breakpoint::Compact) {
                 const ImVec2 fullSize(metrics.centerColumnWidth, metrics.workspaceHeight);
-                switch (topBarState.compactTab) {
+                switch (state.compactTab) {
                     case layout::CompactTab::Explorer:
                         explorerView.render(fullSize);
+                        break;
+                    case layout::CompactTab::Search:
+                        searchView.render(fullSize);
                         break;
                     case layout::CompactTab::Project:
                         projectView.render(fullSize);
@@ -156,34 +186,49 @@ int EditorApplication::run() {
                         break;
                 }
             } else {
-                if (topBarState.showLeftPanel) {
-                    ImGui::BeginGroup();
-                    const float switcherH = 34.0f;
-                    const float halfW = (metrics.leftColumnWidth - metrics.gap) * 0.5f;
-                    if (boxes.boxToggle(i18n.translate("topbar.explorer") + "##LeftExp",
-                                        !topBarState.leftShowsProject, ImVec2(halfW, switcherH))) {
-                        topBarState.leftShowsProject = false;
-                    }
-                    ImGui::SameLine();
-                    if (boxes.boxToggle(i18n.translate("topbar.project") + "##LeftProj",
-                                        topBarState.leftShowsProject, ImVec2(halfW, switcherH))) {
-                        topBarState.leftShowsProject = true;
+                if (state.showLeftSidebar) {
+                    const ImVec2 leftSize(metrics.leftColumnWidth, metrics.workspaceHeight);
+                    switch (state.leftSection) {
+                        case views::SidebarSection::Search:
+                            searchView.render(leftSize);
+                            break;
+                        case views::SidebarSection::Project:
+                            projectView.render(leftSize);
+                            break;
+                        case views::SidebarSection::Explorer:
+                        default:
+                            explorerView.render(leftSize);
+                            break;
                     }
 
-                    const float bodyH = metrics.workspaceHeight - switcherH - metrics.gap;
-                    if (topBarState.leftShowsProject) {
-                        projectView.render(ImVec2(metrics.leftColumnWidth, bodyH));
-                    } else {
-                        explorerView.render(ImVec2(metrics.leftColumnWidth, bodyH));
+                    ImGui::SameLine(0.0f, 0.0f);
+                    float deltaX = 0.0f;
+                    if (boxes.verticalSplitter("##LeftSplitter", metrics.workspaceHeight, deltaX)) {
+                        state.leftSidebarWidth = std::clamp(state.leftSidebarWidth + deltaX, 180.0f, 420.0f);
                     }
-                    ImGui::EndGroup();
-                    ImGui::SameLine();
+                    ImGui::SameLine(0.0f, 0.0f);
                 }
 
-                codeEditorView.render(ImVec2(metrics.centerColumnWidth, metrics.workspaceHeight));
+                ImGui::BeginGroup();
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+                codeEditorView.render(ImVec2(metrics.centerColumnWidth, metrics.editorHeight));
+                if (state.showBottomPanel) {
+                    float deltaY = 0.0f;
+                    if (boxes.horizontalSplitter("##BottomSplitter", metrics.centerColumnWidth, deltaY)) {
+                        state.bottomPanelHeight = std::clamp(state.bottomPanelHeight - deltaY, 100.0f, 420.0f);
+                    }
+                    bottomPanelView.render(ImVec2(metrics.centerColumnWidth, metrics.bottomPanelHeight));
+                }
+                ImGui::PopStyleVar();
+                ImGui::EndGroup();
 
-                if (topBarState.showRightPanel) {
-                    ImGui::SameLine();
+                if (state.showRightSidebar) {
+                    ImGui::SameLine(0.0f, 0.0f);
+                    float deltaX = 0.0f;
+                    if (boxes.verticalSplitter("##RightSplitter", metrics.workspaceHeight, deltaX)) {
+                        state.rightSidebarWidth = std::clamp(state.rightSidebarWidth - deltaX, 240.0f, 480.0f);
+                    }
+                    ImGui::SameLine(0.0f, 0.0f);
                     axView.render(ImVec2(metrics.rightColumnWidth, metrics.workspaceHeight));
                 }
             }
@@ -192,7 +237,7 @@ int EditorApplication::run() {
                 ImVec2(0.0f, metrics.statusBarHeight),
                 metrics.breakpoint,
                 codeEditorView.cursorPosition(),
-                topBarState.statusBanner);
+                state.statusBanner);
         }
         ImGui::End();
 

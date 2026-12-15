@@ -73,11 +73,15 @@ if(SYNAPSE_BUILD_GUI)
     add_executable(synapsecode
         src/ui/theme/ThemeEngine.cpp
         src/ui/widgets/BoxWidgets.cpp
+        src/ui/widgets/CodeEditorWidget.cpp
         src/ui/layout/ResponsiveLayout.cpp
         src/ui/views/TopBarView.cpp
+        src/ui/views/ActivityBarView.cpp
         src/ui/views/ExplorerView.cpp
+        src/ui/views/SearchView.cpp
         src/ui/views/CodeEditorView.cpp
         src/ui/views/ProjectInspectorView.cpp
+        src/ui/views/BottomPanelView.cpp
         src/ui/views/AxAssistantView.cpp
         src/ui/views/StatusBarView.cpp
         src/ui/app/WindowHost.cpp
