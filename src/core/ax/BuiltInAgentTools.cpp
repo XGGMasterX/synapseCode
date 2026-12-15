@@ -659,6 +659,92 @@ private:
     github::IGitHubService& githubService_;
 };
 
+class ProjectToolchainTool final : public IAgentTool {
+public:
+    explicit ProjectToolchainTool(build::AsyncBuildService& buildService)
+        : buildService_(buildService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.toolchain",
+            "build",
+            "Detect compiler, generator, JDK, and build tool for the active project",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        return AgentResult::success(buildService_.detectToolchain().toJson());
+    }
+
+private:
+    build::AsyncBuildService& buildService_;
+};
+
+class ProjectBuildActionTool final : public IAgentTool {
+public:
+    ProjectBuildActionTool(
+        build::AsyncBuildService& buildService,
+        build::BuildAction action,
+        std::string toolName,
+        std::string description)
+        : buildService_(buildService),
+          action_(action),
+          toolName_(std::move(toolName)),
+          description_(std::move(description)) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            toolName_,
+            "build",
+            description_,
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"async", {{"type", "boolean"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        const bool asyncMode = args.value("async", false);
+        const auto plan = buildService_.planAction(action_);
+        if (!plan.valid) {
+            return AgentResult::failure(plan.error);
+        }
+        if (asyncMode) {
+            const bool started = buildService_.startAsync(action_);
+            if (!started) {
+                return AgentResult::failure("A build or run task is already active");
+            }
+            return AgentResult::success({
+                {"started", true},
+                {"action", build::toString(action_)},
+                {"command", plan.displayCommand},
+            });
+        }
+        const auto res = buildService_.runBlocking(action_);
+        return AgentResult{
+            res.ok(),
+            {
+                {"action", build::toString(action_)},
+                {"command", plan.displayCommand},
+                {"exitCode", res.exitCode},
+                {"stdout", res.stdOut},
+                {"stderr", res.stdErr},
+            },
+            res.ok() ? "" : ("Command exited with code " + std::to_string(res.exitCode)),
+        };
+    }
+
+private:
+    build::AsyncBuildService& buildService_;
+    build::BuildAction action_;
+    std::string toolName_;
+    std::string description_;
+};
+
 class AxManifestTool final : public IAgentTool {
 public:
     explicit AxManifestTool(const AgentToolRegistry& registry)
@@ -690,7 +776,8 @@ void registerBuiltInAgentTools(
     editor::EditorService* editorService,
     diff::AgentChangeReviewService* reviewService,
     git::IGitService* gitService,
-    github::IGitHubService* githubService) {
+    github::IGitHubService* githubService,
+    build::AsyncBuildService* buildService) {
     registry.registerTool(std::make_unique<ProjectInspectTool>(workspaceService));
     registry.registerTool(std::make_unique<ProjectTreeTool>(fileSystem, workspaceService));
     registry.registerTool(std::make_unique<ConfigGetTool>(workspaceService));
@@ -707,6 +794,17 @@ void registerBuiltInAgentTools(
     if (githubService != nullptr) {
         registry.registerTool(std::make_unique<GitHubPrsTool>(workspaceService, *githubService));
         registry.registerTool(std::make_unique<GitHubIssuesTool>(workspaceService, *githubService));
+    }
+    if (buildService != nullptr) {
+        registry.registerTool(std::make_unique<ProjectToolchainTool>(*buildService));
+        registry.registerTool(std::make_unique<ProjectBuildActionTool>(
+            *buildService, build::BuildAction::Configure, "project.configure", "Configure project build system"));
+        registry.registerTool(std::make_unique<ProjectBuildActionTool>(
+            *buildService, build::BuildAction::Build, "project.build", "Build active project target"));
+        registry.registerTool(std::make_unique<ProjectBuildActionTool>(
+            *buildService, build::BuildAction::Run, "project.run", "Run active executable target"));
+        registry.registerTool(std::make_unique<ProjectBuildActionTool>(
+            *buildService, build::BuildAction::Test, "project.test", "Execute project test suite"));
     }
     registry.registerTool(std::make_unique<AxManifestTool>(registry));
 }

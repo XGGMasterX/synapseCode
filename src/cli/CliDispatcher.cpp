@@ -22,6 +22,10 @@ std::string CliDispatcher::usageText() {
         "  synapse-cli search <query> [path] [--json]\n"
         "  synapse-cli config get [key] [--workspace path] [--json]\n"
         "  synapse-cli config set <key> <value> [--workspace path] [--json]\n"
+        "  synapse-cli toolchain [path] [--json]\n"
+        "  synapse-cli build [path] [--json]\n"
+        "  synapse-cli run [path] [--json]\n"
+        "  synapse-cli test [path] [--json]\n"
         "  synapse-cli ax manifest\n"
         "  synapse-cli ax exec <tool> [--args '<json>'] [--workspace path]\n"
         "  synapse-cli ax repl [--workspace path]\n";
@@ -246,6 +250,31 @@ CliResponse CliDispatcher::dispatch(const std::vector<std::string>& args) {
                 {}};
         }
         return CliResponse{1, {}, "Unknown config subcommand: " + sub + "\n"};
+    }
+
+    if (cmd == "toolchain") {
+        const std::string path = positional.size() > 1 ? positional[1] : workspacePath;
+        workspaceService_.openWorkspace(path);
+        const auto result = toolRegistry_.execute("project.toolchain", nlohmann::json::object());
+        if (!result.ok) {
+            return CliResponse{1, jsonOutput ? result.toJson().dump(2) + "\n" : "", result.error + "\n"};
+        }
+        return CliResponse{0, result.toJson().dump(2) + "\n", {}};
+    }
+
+    if (cmd == "configure" || cmd == "build" || cmd == "run" || cmd == "test") {
+        const std::string path = positional.size() > 1 ? positional[1] : workspacePath;
+        workspaceService_.openWorkspace(path);
+        const auto result = toolRegistry_.execute("project." + cmd, {{"async", false}});
+        if (jsonOutput) {
+            return CliResponse{result.ok ? 0 : 1, result.toJson().dump(2) + "\n", {}};
+        }
+        std::string combined = result.data.value("stdout", "");
+        const std::string errText = result.data.value("stderr", "");
+        if (!errText.empty()) {
+            combined += errText;
+        }
+        return CliResponse{result.ok ? 0 : 1, combined, result.ok ? "" : result.error + "\n"};
     }
 
     if (cmd == "ax") {

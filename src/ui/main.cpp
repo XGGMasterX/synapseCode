@@ -1,6 +1,9 @@
 #include "synapse/cli/CliDispatcher.hpp"
 #include "synapse/core/ax/AgentToolRegistry.hpp"
 #include "synapse/core/ax/BuiltInAgentTools.hpp"
+#include "synapse/core/build/AsyncBuildService.hpp"
+#include "synapse/core/build/BuildRunners.hpp"
+#include "synapse/core/build/ToolchainDetectors.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/events/EventBus.hpp"
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
@@ -32,6 +35,13 @@ int main(int argc, char** argv) {
         analyzerRegistry.registerAnalyzer(std::make_unique<synapse::core::project::GradleProjectAnalyzer>(fileSystem));
 
         synapse::core::project::WorkspaceService workspaceService(fileSystem, analyzerRegistry, &eventBus);
+        synapse::core::build::ToolchainDetectorRegistry toolchainRegistry;
+        toolchainRegistry.registerDetector(std::make_unique<synapse::core::build::CMakeToolchainDetector>(fileSystem));
+        toolchainRegistry.registerDetector(std::make_unique<synapse::core::build::GradleToolchainDetector>(fileSystem));
+        synapse::core::build::AsyncBuildService buildService(processRunner, toolchainRegistry, workspaceService, &eventBus);
+        buildService.registerRunner(std::make_unique<synapse::core::build::CMakeBuildRunner>(fileSystem));
+        buildService.registerRunner(std::make_unique<synapse::core::build::GradleBuildRunner>(fileSystem));
+
         synapse::core::editor::EditorService editorService(fileSystem, &eventBus);
         synapse::core::ax::AgentToolRegistry toolRegistry(&eventBus);
         synapse::core::ax::registerBuiltInAgentTools(
@@ -41,7 +51,8 @@ int main(int argc, char** argv) {
             &editorService,
             nullptr,
             &gitService,
-            &githubService);
+            &githubService,
+            &buildService);
 
         synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry);
         std::vector<std::string> cliArgs;

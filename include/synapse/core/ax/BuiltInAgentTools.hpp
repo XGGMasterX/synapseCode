@@ -1,6 +1,7 @@
 #pragma once
 
 #include "synapse/core/ax/AgentToolRegistry.hpp"
+#include "synapse/core/build/AsyncBuildService.hpp"
 #include "synapse/core/diff/AgentChangeReviewService.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/filesystem/IFileSystem.hpp"
@@ -17,6 +18,7 @@ void registerBuiltInAgentTools(
     editor::EditorService* editorService = nullptr,
     diff::AgentChangeReviewService* reviewService = nullptr,
     git::IGitService* gitService = nullptr,
-    github::IGitHubService* githubService = nullptr);
+    github::IGitHubService* githubService = nullptr,
+    build::AsyncBuildService* buildService = nullptr);
 
 }
