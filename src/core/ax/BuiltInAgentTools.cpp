@@ -1,0 +1,499 @@
+#include "synapse/core/ax/BuiltInAgentTools.hpp"
+#include "synapse/core/editor/Document.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <sstream>
+
+namespace synapse::core::ax {
+
+namespace {
+
+std::filesystem::path resolveWorkspacePath(
+    const project::WorkspaceService& workspace,
+    const std::string& rawPath) {
+    std::filesystem::path candidate(rawPath);
+    if (candidate.is_absolute() || workspace.rootPath().empty()) {
+        return candidate;
+    }
+    return workspace.rootPath() / candidate;
+}
+
+nlohmann::json fileEntryToJson(const filesystem::FileEntry& entry, const std::filesystem::path& root) {
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(entry.path, root, ec);
+    nlohmann::json node{
+        {"name", entry.name},
+        {"path", ec ? entry.path.generic_string() : rel.generic_string()},
+        {"type", entry.isDirectory ? "directory" : "file"},
+    };
+    if (!entry.isDirectory) {
+        node["sizeBytes"] = entry.sizeBytes;
+    } else {
+        nlohmann::json children = nlohmann::json::array();
+        for (const auto& child : entry.children) {
+            children.push_back(fileEntryToJson(child, root));
+        }
+        node["children"] = std::move(children);
+    }
+    return node;
+}
+
+class ProjectInspectTool final : public IAgentTool {
+public:
+    explicit ProjectInspectTool(project::WorkspaceService& workspace)
+        : workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.inspect",
+            "project",
+            "Analyze C++/CMake and Java/Kotlin/Gradle project metadata and active configuration",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"path", {{"type", "string"}, {"description", "Optional workspace root path"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (args.contains("path") && args["path"].is_string()) {
+            const std::string targetPath = args["path"].get<std::string>();
+            if (!targetPath.empty() && !workspace_.openWorkspace(targetPath)) {
+                return AgentResult::failure("Unable to open workspace: " + targetPath);
+            }
+        } else if (!workspace_.rootPath().empty()) {
+            workspace_.refresh();
+        }
+        if (workspace_.rootPath().empty()) {
+            return AgentResult::failure("No active workspace");
+        }
+        return AgentResult::success({
+            {"project", workspace_.metadata().toJson()},
+            {"config", workspace_.config().toJson()},
+        });
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+};
+
+class ProjectTreeTool final : public IAgentTool {
+public:
+    ProjectTreeTool(
+        const filesystem::IFileSystem& fileSystem,
+        project::WorkspaceService& workspace)
+        : fileSystem_(fileSystem), workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.tree",
+            "project",
+            "Return the directory tree of the active workspace",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"path", {{"type", "string"}}},
+                    {"maxDepth", {{"type", "integer"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        std::filesystem::path root = workspace_.rootPath();
+        if (args.contains("path") && args["path"].is_string() && !args["path"].get<std::string>().empty()) {
+            root = args["path"].get<std::string>();
+        }
+        if (root.empty() || !fileSystem_.isDirectory(root)) {
+            return AgentResult::failure("Invalid workspace directory");
+        }
+        std::size_t maxDepth = 6;
+        if (args.contains("maxDepth") && args["maxDepth"].is_number_integer()) {
+            maxDepth = static_cast<std::size_t>(std::clamp(args["maxDepth"].get<int>(), 1, 16));
+        }
+        const auto tree = fileSystem_.listTree(root, maxDepth);
+        return AgentResult::success(fileEntryToJson(tree, root));
+    }
+
+private:
+    const filesystem::IFileSystem& fileSystem_;
+    project::WorkspaceService& workspace_;
+};
+
+class ConfigGetTool final : public IAgentTool {
+public:
+    explicit ConfigGetTool(project::WorkspaceService& workspace)
+        : workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.config.get",
+            "config",
+            "Read all workspace/editor configuration or a single key",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"key", {{"type", "string"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (args.contains("key") && args["key"].is_string() && !args["key"].get<std::string>().empty()) {
+            const std::string key = args["key"].get<std::string>();
+            const auto value = workspace_.config().getValue(key);
+            if (!value.has_value()) {
+                return AgentResult::failure("Unknown configuration key: " + key);
+            }
+            return AgentResult::success({{"key", key}, {"value", *value}});
+        }
+        return AgentResult::success(workspace_.config().toJson());
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+};
+
+class ConfigSetTool final : public IAgentTool {
+public:
+    explicit ConfigSetTool(project::WorkspaceService& workspace)
+        : workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.config.set",
+            "config",
+            "Update and persist a workspace/editor configuration key",
+            {
+                {"type", "object"},
+                {"required", {"key", "value"}},
+                {"properties", {
+                    {"key", {{"type", "string"}}},
+                    {"value", {{"description", "New configuration value"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("key") || !args["key"].is_string() || !args.contains("value")) {
+            return AgentResult::failure("Parameters 'key' and 'value' are required");
+        }
+        const std::string key = args["key"].get<std::string>();
+        if (!workspace_.updateConfig(key, args["value"])) {
+            return AgentResult::failure("Invalid configuration key or value type: " + key);
+        }
+        return AgentResult::success({
+            {"key", key},
+            {"value", args["value"]},
+            {"config", workspace_.config().toJson()},
+        });
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+};
+
+class CodeReadTool final : public IAgentTool {
+public:
+    CodeReadTool(
+        const filesystem::IFileSystem& fileSystem,
+        project::WorkspaceService& workspace)
+        : fileSystem_(fileSystem), workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "code.read",
+            "code",
+            "Read a source or build file with optional line range",
+            {
+                {"type", "object"},
+                {"required", {"path"}},
+                {"properties", {
+                    {"path", {{"type", "string"}}},
+                    {"startLine", {{"type", "integer"}}},
+                    {"endLine", {{"type", "integer"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("path") || !args["path"].is_string()) {
+            return AgentResult::failure("Parameter 'path' is required");
+        }
+        const auto resolved = resolveWorkspacePath(workspace_, args["path"].get<std::string>());
+        const auto text = fileSystem_.readText(resolved);
+        if (!text.has_value()) {
+            return AgentResult::failure("Unable to read file: " + resolved.string());
+        }
+
+        editor::Document doc(resolved, *text);
+        std::string output = doc.content();
+        std::size_t startLine = 1;
+        std::size_t endLine = doc.lineCount();
+        if (args.contains("startLine") && args["startLine"].is_number_integer()) {
+            startLine = static_cast<std::size_t>(std::max(1, args["startLine"].get<int>()));
+            endLine = args.contains("endLine") && args["endLine"].is_number_integer()
+                          ? static_cast<std::size_t>(std::max(1, args["endLine"].get<int>()))
+                          : doc.lineCount();
+            output = doc.readLineRange(startLine, endLine);
+        }
+
+        return AgentResult::success({
+            {"path", resolved.generic_string()},
+            {"language", doc.languageId()},
+            {"lineCount", doc.lineCount()},
+            {"startLine", startLine},
+            {"endLine", std::min(endLine, doc.lineCount())},
+            {"content", output},
+        });
+    }
+
+private:
+    const filesystem::IFileSystem& fileSystem_;
+    project::WorkspaceService& workspace_;
+};
+
+class CodeWriteTool final : public IAgentTool {
+public:
+    CodeWriteTool(
+        const filesystem::IFileSystem& fileSystem,
+        project::WorkspaceService& workspace,
+        editor::EditorService* editorService)
+        : fileSystem_(fileSystem), workspace_(workspace), editorService_(editorService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "code.write",
+            "code",
+            "Write or create a source or configuration file",
+            {
+                {"type", "object"},
+                {"required", {"path", "content"}},
+                {"properties", {
+                    {"path", {{"type", "string"}}},
+                    {"content", {{"type", "string"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("path") || !args["path"].is_string() ||
+            !args.contains("content") || !args["content"].is_string()) {
+            return AgentResult::failure("Parameters 'path' and 'content' are required");
+        }
+        const auto resolved = resolveWorkspacePath(workspace_, args["path"].get<std::string>());
+        const std::string content = args["content"].get<std::string>();
+        if (!fileSystem_.writeText(resolved, content)) {
+            return AgentResult::failure("Failed to write file: " + resolved.string());
+        }
+        if (editorService_ != nullptr) {
+            editorService_->reloadFile(resolved);
+        }
+        workspace_.refresh();
+        return AgentResult::success({
+            {"path", resolved.generic_string()},
+            {"bytesWritten", content.size()},
+        });
+    }
+
+private:
+    const filesystem::IFileSystem& fileSystem_;
+    project::WorkspaceService& workspace_;
+    editor::EditorService* editorService_{nullptr};
+};
+
+class CodePatchTool final : public IAgentTool {
+public:
+    CodePatchTool(
+        const filesystem::IFileSystem& fileSystem,
+        project::WorkspaceService& workspace,
+        editor::EditorService* editorService)
+        : fileSystem_(fileSystem), workspace_(workspace), editorService_(editorService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "code.patch",
+            "code",
+            "Apply a targeted text replacement inside an existing file",
+            {
+                {"type", "object"},
+                {"required", {"path", "oldText", "newText"}},
+                {"properties", {
+                    {"path", {{"type", "string"}}},
+                    {"oldText", {{"type", "string"}}},
+                    {"newText", {{"type", "string"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("path") || !args["path"].is_string() ||
+            !args.contains("oldText") || !args["oldText"].is_string() ||
+            !args.contains("newText") || !args["newText"].is_string()) {
+            return AgentResult::failure("Parameters 'path', 'oldText', and 'newText' are required");
+        }
+
+        const auto resolved = resolveWorkspacePath(workspace_, args["path"].get<std::string>());
+        const std::string oldText = args["oldText"].get<std::string>();
+        const std::string newText = args["newText"].get<std::string>();
+
+        if (editorService_ != nullptr) {
+            if (!editorService_->patchFile(resolved, oldText, newText)) {
+                return AgentResult::failure("Target text not found or unable to patch: " + resolved.string());
+            }
+        } else {
+            const auto current = fileSystem_.readText(resolved);
+            if (!current.has_value()) {
+                return AgentResult::failure("Unable to read file: " + resolved.string());
+            }
+            const std::size_t pos = current->find(oldText);
+            if (pos == std::string::npos) {
+                return AgentResult::failure("Target text not found in file: " + resolved.string());
+            }
+            std::string updated = *current;
+            updated.replace(pos, oldText.size(), newText);
+            if (!fileSystem_.writeText(resolved, updated)) {
+                return AgentResult::failure("Failed to write patched file: " + resolved.string());
+            }
+        }
+
+        return AgentResult::success({
+            {"path", resolved.generic_string()},
+            {"patched", true},
+        });
+    }
+
+private:
+    const filesystem::IFileSystem& fileSystem_;
+    project::WorkspaceService& workspace_;
+    editor::EditorService* editorService_{nullptr};
+};
+
+class CodeSearchTool final : public IAgentTool {
+public:
+    CodeSearchTool(
+        const filesystem::IFileSystem& fileSystem,
+        project::WorkspaceService& workspace)
+        : fileSystem_(fileSystem), workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "code.search",
+            "code",
+            "Search for a substring across workspace files",
+            {
+                {"type", "object"},
+                {"required", {"query"}},
+                {"properties", {
+                    {"query", {{"type", "string"}}},
+                    {"maxResults", {{"type", "integer"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        if (!args.contains("query") || !args["query"].is_string() || args["query"].get<std::string>().empty()) {
+            return AgentResult::failure("Parameter 'query' is required");
+        }
+        if (workspace_.rootPath().empty()) {
+            return AgentResult::failure("No active workspace");
+        }
+
+        const std::string query = args["query"].get<std::string>();
+        const std::size_t maxResults =
+            args.contains("maxResults") && args["maxResults"].is_number_integer()
+                ? static_cast<std::size_t>(std::clamp(args["maxResults"].get<int>(), 1, 200))
+                : 50;
+
+        nlohmann::json matches = nlohmann::json::array();
+        const auto files = fileSystem_.listFilesRecursive(workspace_.rootPath(), 8);
+        for (const auto& file : files) {
+            if (matches.size() >= maxResults) {
+                break;
+            }
+            const auto content = fileSystem_.readText(file);
+            if (!content.has_value()) {
+                continue;
+            }
+            std::istringstream stream(*content);
+            std::string line;
+            std::size_t lineNumber = 0;
+            while (std::getline(stream, line)) {
+                ++lineNumber;
+                if (line.find(query) != std::string::npos) {
+                    std::error_code ec;
+                    const auto rel = std::filesystem::relative(file, workspace_.rootPath(), ec);
+                    matches.push_back({
+                        {"file", ec ? file.generic_string() : rel.generic_string()},
+                        {"line", lineNumber},
+                        {"preview", line.substr(0, 160)},
+                    });
+                    if (matches.size() >= maxResults) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return AgentResult::success({
+            {"query", query},
+            {"count", matches.size()},
+            {"matches", matches},
+        });
+    }
+
+private:
+    const filesystem::IFileSystem& fileSystem_;
+    project::WorkspaceService& workspace_;
+};
+
+class AxManifestTool final : public IAgentTool {
+public:
+    explicit AxManifestTool(const AgentToolRegistry& registry)
+        : registry_(registry) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "ax.manifest",
+            "meta",
+            "Return machine-readable JSON schema for all registered AX/AI tools",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+        };
+    }
+
+    AgentResult execute(const nlohmann::json&) override {
+        return AgentResult::success(registry_.manifest());
+    }
+
+private:
+    const AgentToolRegistry& registry_;
+};
+
+}
+
+void registerBuiltInAgentTools(
+    AgentToolRegistry& registry,
+    const filesystem::IFileSystem& fileSystem,
+    project::WorkspaceService& workspaceService,
+    editor::EditorService* editorService) {
+    registry.registerTool(std::make_unique<ProjectInspectTool>(workspaceService));
+    registry.registerTool(std::make_unique<ProjectTreeTool>(fileSystem, workspaceService));
+    registry.registerTool(std::make_unique<ConfigGetTool>(workspaceService));
+    registry.registerTool(std::make_unique<ConfigSetTool>(workspaceService));
+    registry.registerTool(std::make_unique<CodeReadTool>(fileSystem, workspaceService));
+    registry.registerTool(std::make_unique<CodeWriteTool>(fileSystem, workspaceService, editorService));
+    registry.registerTool(std::make_unique<CodePatchTool>(fileSystem, workspaceService, editorService));
+    registry.registerTool(std::make_unique<CodeSearchTool>(fileSystem, workspaceService));
+    registry.registerTool(std::make_unique<AxManifestTool>(registry));
+}
+
+}

@@ -1,0 +1,56 @@
+#include "synapse/cli/CliDispatcher.hpp"
+#include "synapse/core/ax/AgentToolRegistry.hpp"
+#include "synapse/core/ax/BuiltInAgentTools.hpp"
+#include "synapse/core/editor/EditorService.hpp"
+#include "synapse/core/events/EventBus.hpp"
+#include "synapse/core/filesystem/LocalFileSystem.hpp"
+#include "synapse/core/project/CMakeProjectAnalyzer.hpp"
+#include "synapse/core/project/GradleProjectAnalyzer.hpp"
+#include "synapse/core/project/ProjectAnalyzerRegistry.hpp"
+#include "synapse/core/project/WorkspaceService.hpp"
+
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+int main(int argc, char** argv) {
+    synapse::core::events::EventBus eventBus;
+    synapse::core::filesystem::LocalFileSystem fileSystem;
+    synapse::core::project::ProjectAnalyzerRegistry analyzerRegistry;
+    analyzerRegistry.registerAnalyzer(std::make_unique<synapse::core::project::CMakeProjectAnalyzer>(fileSystem));
+    analyzerRegistry.registerAnalyzer(std::make_unique<synapse::core::project::GradleProjectAnalyzer>(fileSystem));
+
+    synapse::core::project::WorkspaceService workspaceService(fileSystem, analyzerRegistry, &eventBus);
+    synapse::core::editor::EditorService editorService(fileSystem, &eventBus);
+    synapse::core::ax::AgentToolRegistry toolRegistry(&eventBus);
+    synapse::core::ax::registerBuiltInAgentTools(toolRegistry, fileSystem, workspaceService, &editorService);
+
+    synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry);
+
+    std::vector<std::string> args;
+    args.reserve(static_cast<std::size_t>(argc > 1 ? argc - 1 : 0));
+    for (int i = 1; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+    }
+
+    if (args.size() >= 2 && args[0] == "ax" && args[1] == "repl") {
+        std::string workspacePath = ".";
+        for (std::size_t i = 2; i + 1 < args.size(); ++i) {
+            if (args[i] == "--workspace") {
+                workspacePath = args[i + 1];
+            }
+        }
+        workspaceService.openWorkspace(workspacePath);
+        return dispatcher.runRepl(std::cin, std::cout);
+    }
+
+    const auto response = dispatcher.dispatch(args);
+    if (!response.output.empty()) {
+        std::cout << response.output;
+    }
+    if (!response.error.empty()) {
+        std::cerr << response.error;
+    }
+    return response.exitCode;
+}
