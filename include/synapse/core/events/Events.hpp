@@ -38,4 +38,14 @@ struct AgentToolExecutedEvent {
     std::string summary;
 };
 
+struct AgentReviewChangedEvent {
+    std::filesystem::path path;
+    bool hasPending{false};
+};
+
+struct GitStatusUpdatedEvent {
+    std::string branch;
+    std::size_t changedFiles{0};
+};
+
 }
