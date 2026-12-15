@@ -37,6 +37,7 @@ add_library(synapse_core STATIC
     src/core/project/CMakeProjectAnalyzer.cpp
     src/core/project/GradleProjectAnalyzer.cpp
     src/core/project/ProjectAnalyzerRegistry.cpp
+    src/core/project/ProjectScaffolderService.cpp
     src/core/project/WorkspaceConfig.cpp
     src/core/project/WorkspaceService.cpp
     src/core/ax/AgentToolRegistry.cpp

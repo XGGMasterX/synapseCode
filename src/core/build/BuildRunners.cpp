@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <sstream>
+#include <unistd.h>
 
 namespace synapse::core::build {
 
@@ -48,6 +49,46 @@ std::string joinDisplay(const std::vector<std::string>& args) {
     return ss.str();
 }
 
+std::filesystem::path resolvePathRelative(
+    const std::filesystem::path& baseDir,
+    const std::string& rawPath) {
+    std::filesystem::path p(rawPath);
+    return p.is_absolute() ? p : (baseDir / p);
+}
+
+std::filesystem::path findExecutableRecursive(
+    const std::filesystem::path& dir,
+    const std::string& targetName,
+    int depth) {
+    if (depth > 3) {
+        return {};
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) {
+        return {};
+    }
+    for (auto it = std::filesystem::directory_iterator(
+             dir, std::filesystem::directory_options::skip_permission_denied, ec);
+         !ec && it != std::filesystem::directory_iterator();
+         it.increment(ec)) {
+        const auto name = it->path().filename().string();
+        if (name == "CMakeFiles" || name == "_deps" || name == ".git") {
+            continue;
+        }
+        std::error_code stEc;
+        if (it->is_regular_file(stEc) && name == targetName && ::access(it->path().c_str(), X_OK) == 0) {
+            return it->path();
+        }
+        if (it->is_directory(stEc)) {
+            const auto found = findExecutableRecursive(it->path(), targetName, depth + 1);
+            if (!found.empty()) {
+                return found;
+            }
+        }
+    }
+    return {};
+}
+
 }
 
 std::string toString(BuildAction action) {
@@ -75,14 +116,15 @@ bool CMakeBuildRunner::supports(project::BuildSystem buildSystem) const {
 
 CommandPlan CMakeBuildRunner::plan(
     BuildAction action,
-    const std::filesystem::path& workspaceRoot,
+    const std::filesystem::path& projectRoot,
     const project::ProjectMetadata& metadata,
     const project::WorkspaceConfig& config,
     const ToolchainInfo& toolchain) const {
     CommandPlan p;
-    p.workingDir = workspaceRoot;
+    p.workingDir = projectRoot;
     const std::string cmakeBin = toolchain.buildToolExecutable.empty() ? "cmake" : toolchain.buildToolExecutable;
-    const std::string buildDir = config.buildDirectory.empty() ? "build" : config.buildDirectory;
+    const std::string buildDirStr = config.buildDirectory.empty() ? "build" : config.buildDirectory;
+    const std::filesystem::path buildDirPath = resolvePathRelative(projectRoot, buildDirStr);
     const int jobs = std::clamp(config.maxParallelJobs, 1, 32);
 
     switch (action) {
@@ -95,7 +137,7 @@ CommandPlan CMakeBuildRunner::plan(
                 p.args.push_back("-S");
                 p.args.push_back(".");
                 p.args.push_back("-B");
-                p.args.push_back(buildDir);
+                p.args.push_back(buildDirStr);
                 if (!toolchain.detectedGenerator.empty()) {
                     p.args.push_back("-G");
                     p.args.push_back(toolchain.detectedGenerator);
@@ -107,11 +149,14 @@ CommandPlan CMakeBuildRunner::plan(
                     p.args.push_back("-DCMAKE_CXX_COMPILER=" + toolchain.detectedCompiler);
                 }
             }
+            for (const auto& extra : splitCommandArgs(config.configureArgs)) {
+                p.args.push_back(extra);
+            }
             p.valid = true;
             break;
         }
         case BuildAction::Build: {
-            p.args = {cmakeBin, "--build", buildDir, "--parallel", std::to_string(jobs)};
+            p.args = {cmakeBin, "--build", buildDirStr, "--parallel", std::to_string(jobs)};
             if (!config.activeTarget.empty()) {
                 p.args.push_back("--target");
                 p.args.push_back(config.activeTarget);
@@ -120,39 +165,61 @@ CommandPlan CMakeBuildRunner::plan(
             break;
         }
         case BuildAction::Test: {
-            p.args = {"ctest", "--test-dir", buildDir, "--output-on-failure", "-j", std::to_string(jobs)};
+            p.args = {"ctest", "--test-dir", buildDirStr, "--output-on-failure", "-j", std::to_string(jobs)};
             p.valid = true;
             break;
         }
         case BuildAction::Run: {
-            std::string targetName = config.activeTarget;
-            if (targetName.empty()) {
-                for (const auto& t : metadata.targets) {
-                    if (t.kind == "executable") {
-                        targetName = t.name;
+            std::filesystem::path resolvedExe;
+            if (!config.executablePath.empty()) {
+                const auto explicitPath = resolvePathRelative(projectRoot, config.executablePath);
+                if (fileSystem_.isRegularFile(explicitPath)) {
+                    resolvedExe = explicitPath;
+                } else {
+                    p.error = "Configured executablePath not found: " + explicitPath.string();
+                    return p;
+                }
+            } else {
+                std::string exeName = config.executableName;
+                if (exeName.empty()) {
+                    exeName = config.activeTarget;
+                }
+                if (exeName.empty()) {
+                    for (const auto& t : metadata.targets) {
+                        if (t.kind == "executable") {
+                            exeName = t.name;
+                            break;
+                        }
+                    }
+                }
+                if (exeName.empty()) {
+                    p.error = "No executable target or executableName configured";
+                    return p;
+                }
+                const std::filesystem::path candidates[] = {
+                    buildDirPath / exeName,
+                    buildDirPath / "bin" / exeName,
+                    buildDirPath / config.buildType / exeName,
+                    buildDirPath / "bin" / config.buildType / exeName,
+                };
+                for (const auto& c : candidates) {
+                    if (fileSystem_.isRegularFile(c)) {
+                        resolvedExe = c;
                         break;
                     }
                 }
-            }
-            if (targetName.empty()) {
-                p.error = "No executable target selected";
-                return p;
-            }
-            const std::filesystem::path candidates[] = {
-                workspaceRoot / buildDir / targetName,
-                workspaceRoot / buildDir / "bin" / targetName,
-                workspaceRoot / buildDir / config.buildType / targetName,
-            };
-            std::filesystem::path resolvedExe;
-            for (const auto& c : candidates) {
-                if (fileSystem_.isRegularFile(c)) {
-                    resolvedExe = c;
-                    break;
+                if (resolvedExe.empty()) {
+                    resolvedExe = findExecutableRecursive(buildDirPath, exeName, 0);
+                }
+                if (resolvedExe.empty()) {
+                    p.error = "Executable not found in " + buildDirPath.string() + ": " + exeName +
+                              " (build first or set executablePath)";
+                    return p;
                 }
             }
-            if (resolvedExe.empty()) {
-                p.error = "Executable not found in build directory: " + targetName + " (build first)";
-                return p;
+
+            if (!config.runWorkingDir.empty()) {
+                p.workingDir = resolvePathRelative(projectRoot, config.runWorkingDir);
             }
             p.args = {resolvedExe.string()};
             for (const auto& extra : splitCommandArgs(config.runArgs)) {
@@ -177,16 +244,16 @@ bool GradleBuildRunner::supports(project::BuildSystem buildSystem) const {
 
 CommandPlan GradleBuildRunner::plan(
     BuildAction action,
-    const std::filesystem::path& workspaceRoot,
+    const std::filesystem::path& projectRoot,
     const project::ProjectMetadata& metadata,
     const project::WorkspaceConfig& config,
     const ToolchainInfo& toolchain) const {
     CommandPlan p;
-    p.workingDir = workspaceRoot;
+    p.workingDir = projectRoot;
 
     std::string gradleBin = toolchain.buildToolExecutable;
     if (gradleBin.empty()) {
-        const auto wrapper = workspaceRoot / "gradlew";
+        const auto wrapper = projectRoot / "gradlew";
         gradleBin = fileSystem_.isRegularFile(wrapper) ? wrapper.string() : "gradle";
     }
 
@@ -199,16 +266,25 @@ CommandPlan GradleBuildRunner::plan(
     switch (action) {
         case BuildAction::Configure:
             p.args.push_back("tasks");
+            for (const auto& extra : splitCommandArgs(config.configureArgs)) {
+                p.args.push_back(extra);
+            }
             break;
         case BuildAction::Build:
             p.args.push_back("build");
             p.args.push_back("--max-workers=" + std::to_string(jobs));
+            for (const auto& extra : splitCommandArgs(config.configureArgs)) {
+                p.args.push_back(extra);
+            }
             break;
         case BuildAction::Test:
             p.args.push_back("test");
             p.args.push_back("--max-workers=" + std::to_string(jobs));
             break;
         case BuildAction::Run: {
+            if (!config.runWorkingDir.empty()) {
+                p.workingDir = resolvePathRelative(projectRoot, config.runWorkingDir);
+            }
             std::string task = "run";
             for (const auto& t : metadata.targets) {
                 if (t.kind == "spring_boot") {

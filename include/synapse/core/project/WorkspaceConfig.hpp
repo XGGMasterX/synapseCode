@@ -13,6 +13,10 @@ struct WorkspaceConfig {
     std::string activeTarget;
     std::string buildType{"Debug"};
     std::string buildDirectory{"build"};
+    std::string executableName;
+    std::string executablePath;
+    std::string runWorkingDir;
+    std::string configureArgs;
     std::string compiler{"auto"};
     std::string generator{"auto"};
     std::string cmakePreset;

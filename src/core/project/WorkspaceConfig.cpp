@@ -12,6 +12,10 @@ nlohmann::json WorkspaceConfig::toJson() const {
         {"activeTarget", activeTarget},
         {"buildType", buildType},
         {"buildDirectory", buildDirectory},
+        {"executableName", executableName},
+        {"executablePath", executablePath},
+        {"runWorkingDir", runWorkingDir},
+        {"configureArgs", configureArgs},
         {"compiler", compiler},
         {"generator", generator},
         {"cmakePreset", cmakePreset},
@@ -46,6 +50,18 @@ WorkspaceConfig WorkspaceConfig::fromJson(const nlohmann::json& json) {
     }
     if (json.contains("buildDirectory") && json["buildDirectory"].is_string()) {
         cfg.buildDirectory = json["buildDirectory"].get<std::string>();
+    }
+    if (json.contains("executableName") && json["executableName"].is_string()) {
+        cfg.executableName = json["executableName"].get<std::string>();
+    }
+    if (json.contains("executablePath") && json["executablePath"].is_string()) {
+        cfg.executablePath = json["executablePath"].get<std::string>();
+    }
+    if (json.contains("runWorkingDir") && json["runWorkingDir"].is_string()) {
+        cfg.runWorkingDir = json["runWorkingDir"].get<std::string>();
+    }
+    if (json.contains("configureArgs") && json["configureArgs"].is_string()) {
+        cfg.configureArgs = json["configureArgs"].get<std::string>();
     }
     if (json.contains("compiler") && json["compiler"].is_string()) {
         cfg.compiler = json["compiler"].get<std::string>();
@@ -95,6 +111,18 @@ std::optional<nlohmann::json> WorkspaceConfig::getValue(const std::string& key) 
     }
     if (key == "buildDirectory") {
         return nlohmann::json(buildDirectory);
+    }
+    if (key == "executableName") {
+        return nlohmann::json(executableName);
+    }
+    if (key == "executablePath") {
+        return nlohmann::json(executablePath);
+    }
+    if (key == "runWorkingDir") {
+        return nlohmann::json(runWorkingDir);
+    }
+    if (key == "configureArgs") {
+        return nlohmann::json(configureArgs);
     }
     if (key == "compiler") {
         return nlohmann::json(compiler);
@@ -152,6 +180,22 @@ bool WorkspaceConfig::setValue(const std::string& key, const nlohmann::json& val
     }
     if (key == "buildDirectory" && value.is_string()) {
         buildDirectory = value.get<std::string>();
+        return true;
+    }
+    if (key == "executableName" && value.is_string()) {
+        executableName = value.get<std::string>();
+        return true;
+    }
+    if (key == "executablePath" && value.is_string()) {
+        executablePath = value.get<std::string>();
+        return true;
+    }
+    if (key == "runWorkingDir" && value.is_string()) {
+        runWorkingDir = value.get<std::string>();
+        return true;
+    }
+    if (key == "configureArgs" && value.is_string()) {
+        configureArgs = value.get<std::string>();
         return true;
     }
     if (key == "compiler" && value.is_string()) {
