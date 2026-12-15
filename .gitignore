@@ -1,8 +1,8 @@
-.local/
-.synapsecode/
-build/
-cmake-build-*/
-out/
+/.local/
+/.synapsecode/
+/build/
+/cmake-build-*/
+/out/
 .cache/
 .vscode/
 .idea/
