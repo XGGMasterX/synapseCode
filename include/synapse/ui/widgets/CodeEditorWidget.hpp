@@ -1,0 +1,66 @@
+#pragma once
+
+#include "synapse/core/editor/Document.hpp"
+#include "synapse/core/syntax/SyntaxTokenizer.hpp"
+#include "synapse/ui/theme/ThemeEngine.hpp"
+
+#include <cstddef>
+#include <imgui.h>
+#include <string>
+#include <vector>
+
+namespace synapse::ui::widgets {
+
+class CodeEditorWidget {
+public:
+    CodeEditorWidget(
+        const core::syntax::SyntaxTokenizerRegistry& tokenizers,
+        const theme::ThemeEngine& theme);
+
+    void setText(const std::string& content);
+    std::string text() const;
+    void setTabSize(int tabSize) noexcept;
+    void jumpToLine(std::size_t oneBasedLine);
+
+    bool render(const char* id, const std::string& languageId, const ImVec2& size);
+
+    core::editor::CursorPosition cursorPosition() const noexcept;
+
+private:
+    struct Coord {
+        std::size_t line{0};
+        std::size_t col{0};
+
+        bool operator==(const Coord& other) const noexcept = default;
+        bool operator<(const Coord& other) const noexcept {
+            return line < other.line || (line == other.line && col < other.col);
+        }
+    };
+
+    bool hasSelection() const noexcept;
+    void orderedSelection(Coord& start, Coord& end) const noexcept;
+    void clearSelection() noexcept;
+    void deleteSelection();
+    void insertText(const std::string& str);
+    std::string selectedText() const;
+    Coord clampCoord(Coord c) const noexcept;
+    Coord screenPosToCoord(
+        const ImVec2& mousePos,
+        const ImVec2& textOrigin,
+        float charWidth,
+        float lineHeight) const;
+    ImVec4 colorForToken(core::syntax::TokenKind kind) const;
+
+    const core::syntax::SyntaxTokenizerRegistry& tokenizers_;
+    const theme::ThemeEngine& theme_;
+    std::vector<std::string> lines_{""};
+    Coord cursor_{0, 0};
+    Coord selAnchor_{0, 0};
+    int tabSize_{4};
+    bool focused_{false};
+    bool ensureCursorVisible_{false};
+    bool selectingWithMouse_{false};
+    double lastInteractionTime_{0.0};
+};
+
+}
