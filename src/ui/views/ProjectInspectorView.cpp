@@ -7,12 +7,14 @@ namespace synapse::ui::views {
 
 ProjectInspectorView::ProjectInspectorView(
     core::i18n::ILocalizationService& i18n,
+    const core::filesystem::IFileSystem& fileSystem,
     core::project::WorkspaceService& workspace,
     core::build::AsyncBuildService& buildService,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme,
     std::function<void(core::build::BuildAction)> onBuildRequested)
     : i18n_(i18n),
+      scaffolder_(fileSystem),
       workspace_(workspace),
       buildService_(buildService),
       boxes_(boxes),
@@ -24,6 +26,10 @@ void ProjectInspectorView::syncFromWorkspace() {
     activeTargetInput_ = cfg.activeTarget;
     buildTypeInput_ = cfg.buildType;
     buildDirInput_ = cfg.buildDirectory;
+    exeNameInput_ = cfg.executableName;
+    exePathInput_ = cfg.executablePath;
+    runWorkDirInput_ = cfg.runWorkingDir;
+    configureArgsInput_ = cfg.configureArgs;
     compilerInput_ = cfg.compiler;
     generatorInput_ = cfg.generator;
     presetInput_ = cfg.cmakePreset;
@@ -174,6 +180,22 @@ void ProjectInspectorView::render(const ImVec2& size) {
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::InputText("##CfgBuildDir", &buildDirInput_);
 
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.exe_name").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgExeName", &exeNameInput_);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.exe_path").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgExePath", &exePathInput_);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.run_work_dir").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgRunWorkDir", &runWorkDirInput_);
+
+                ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.configure_args").c_str());
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputText("##CfgConfigureArgs", &configureArgsInput_);
+
                 ImGui::TextColored(p.textMuted, "%s", i18n_.translate("build.compiler").c_str());
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::InputText("##CfgCompiler", &compilerInput_);
@@ -207,6 +229,10 @@ void ProjectInspectorView::render(const ImVec2& size) {
                     workspace_.updateConfig("activeTarget", activeTargetInput_);
                     workspace_.updateConfig("buildType", buildTypeInput_);
                     workspace_.updateConfig("buildDirectory", buildDirInput_);
+                    workspace_.updateConfig("executableName", exeNameInput_);
+                    workspace_.updateConfig("executablePath", exePathInput_);
+                    workspace_.updateConfig("runWorkingDir", runWorkDirInput_);
+                    workspace_.updateConfig("configureArgs", configureArgsInput_);
                     workspace_.updateConfig("compiler", compilerInput_);
                     workspace_.updateConfig("generator", generatorInput_);
                     workspace_.updateConfig("cmakePreset", presetInput_);
@@ -217,6 +243,22 @@ void ProjectInspectorView::render(const ImVec2& size) {
                     workspace_.updateConfig("agentCliCommand", agentCliInput_);
                     detectedToolchain_ = buildService_.detectToolchain();
                     configFeedback_ = i18n_.translate("project.config_saved");
+                }
+
+                if (boxes_.boxButton(i18n_.translate("build.sync_cmake") + "##SyncCMakeBtn", ImVec2(-1.0f, 22.0f), false)) {
+                    workspace_.updateConfig("activeTarget", activeTargetInput_);
+                    workspace_.updateConfig("buildDirectory", buildDirInput_);
+                    workspace_.updateConfig("executableName", exeNameInput_);
+                    workspace_.updateConfig("executablePath", exePathInput_);
+                    const auto res = scaffolder_.syncOrCreateCMake(
+                        workspace_.projectRoot(),
+                        meta.projectName,
+                        workspace_.config());
+                    configFeedback_ = res.message;
+                    if (res.ok) {
+                        workspace_.refresh();
+                        syncFromWorkspace();
+                    }
                 }
 
                 if (!configFeedback_.empty()) {

@@ -254,7 +254,7 @@ int EditorApplication::run() {
                 state.compactTab = layout::CompactTab::Editor;
             }
         });
-    views::ProjectInspectorView projectView(i18n, workspaceService, buildService, boxes, theme, triggerBuild);
+    views::ProjectInspectorView projectView(i18n, fileSystem, workspaceService, buildService, boxes, theme, triggerBuild);
     views::AxAssistantView axView(
         i18n,
         workspaceService,

@@ -97,6 +97,7 @@
     "output_tab": "SALIDA",
     "cli_placeholder": "Comando: inspect, tree, config get, search <q>, ax manifest...",
     "run": "Ejecutar",
+    "copy": "Copiar",
     "clear": "Limpiar"
   },
   "build": {
@@ -107,6 +108,11 @@
     "source": "Detectado De",
     "max_jobs": "Hilos Maximos",
     "run_args": "Argumentos Ejecucion",
+    "exe_name": "Nombre Ejecutable",
+    "exe_path": "Ruta Ejecutable",
+    "run_work_dir": "Directorio Ejecucion",
+    "configure_args": "Flags de Configuracion",
+    "sync_cmake": "Crear / Sincronizar CMakeLists",
     "configure": "Configurar",
     "build": "Compilar",
     "run": "Ejecutar",

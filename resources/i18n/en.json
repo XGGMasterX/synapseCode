@@ -97,6 +97,7 @@
     "output_tab": "OUTPUT",
     "cli_placeholder": "Run command: inspect, tree, config get, search <q>, ax manifest...",
     "run": "Run",
+    "copy": "Copy",
     "clear": "Clear"
   },
   "build": {
@@ -107,6 +108,11 @@
     "source": "Detected From",
     "max_jobs": "Max Parallel Jobs",
     "run_args": "Run Arguments",
+    "exe_name": "Executable Name",
+    "exe_path": "Executable Path",
+    "run_work_dir": "Run Working Dir",
+    "configure_args": "Configure Flags",
+    "sync_cmake": "Create / Sync CMakeLists",
     "configure": "Configure",
     "build": "Build",
     "run": "Run",

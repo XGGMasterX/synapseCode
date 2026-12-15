@@ -1,5 +1,6 @@
 #include "synapse/core/ax/BuiltInAgentTools.hpp"
 #include "synapse/core/editor/Document.hpp"
+#include "synapse/core/project/ProjectScaffolderService.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -882,6 +883,59 @@ private:
     theme::IThemeService& themeService_;
 };
 
+class ProjectScaffoldTool final : public IAgentTool {
+public:
+    ProjectScaffoldTool(
+        const filesystem::IFileSystem& fileSystem,
+        project::WorkspaceService& workspace)
+        : scaffolder_(fileSystem), workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.scaffold",
+            "project",
+            "Create or sync CMakeLists.txt or Gradle build configuration from workspace settings",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"buildSystem", {{"type", "string"}, {"description", "cmake or gradle"}}},
+                    {"projectName", {{"type", "string"}}},
+                    {"standard", {{"type", "integer"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        const std::string bs = args.value("buildSystem", "cmake");
+        const std::string name = args.value("projectName", workspace_.metadata().projectName);
+        if (bs == "gradle") {
+            const int jvm = args.value("standard", 21);
+            const auto res = scaffolder_.createGradleKotlin(workspace_.projectRoot(), name, jvm);
+            if (!res.ok) {
+                return AgentResult::failure(res.message);
+            }
+            workspace_.refresh();
+            return AgentResult::success({{"file", res.targetFile.generic_string()}, {"message", res.message}});
+        }
+        const int cxx = args.value("standard", 20);
+        const auto res = scaffolder_.syncOrCreateCMake(workspace_.projectRoot(), name, workspace_.config(), cxx);
+        if (!res.ok) {
+            return AgentResult::failure(res.message);
+        }
+        workspace_.refresh();
+        return AgentResult::success({
+            {"file", res.targetFile.generic_string()},
+            {"createdNew", res.createdNew},
+            {"message", res.message},
+        });
+    }
+
+private:
+    project::ProjectScaffolderService scaffolder_;
+    project::WorkspaceService& workspace_;
+};
+
 class AxManifestTool final : public IAgentTool {
 public:
     explicit AxManifestTool(const AgentToolRegistry& registry)
@@ -918,6 +972,7 @@ void registerBuiltInAgentTools(
     theme::IThemeService* themeService) {
     registry.registerTool(std::make_unique<ProjectInspectTool>(workspaceService));
     registry.registerTool(std::make_unique<ProjectTreeTool>(fileSystem, workspaceService));
+    registry.registerTool(std::make_unique<ProjectScaffoldTool>(fileSystem, workspaceService));
     registry.registerTool(std::make_unique<ConfigGetTool>(workspaceService));
     registry.registerTool(std::make_unique<ConfigSetTool>(workspaceService));
     registry.registerTool(std::make_unique<CodeReadTool>(fileSystem, workspaceService));
