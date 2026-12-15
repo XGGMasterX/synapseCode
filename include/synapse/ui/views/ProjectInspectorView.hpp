@@ -26,6 +26,11 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
 
+    bool overviewOpen_{true};
+    bool targetsOpen_{true};
+    bool depsOpen_{false};
+    bool configOpen_{true};
+
     std::string activeTargetInput_;
     std::string buildTypeInput_;
     std::string buildDirInput_;

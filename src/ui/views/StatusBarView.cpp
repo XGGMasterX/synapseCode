@@ -1,5 +1,8 @@
 #include "synapse/ui/views/StatusBarView.hpp"
 
+#include <algorithm>
+#include <cctype>
+
 namespace synapse::ui::views {
 
 StatusBarView::StatusBarView(
@@ -16,48 +19,94 @@ StatusBarView::StatusBarView(
 
 void StatusBarView::render(
     const ImVec2& size,
-    layout::Breakpoint breakpoint,
+    layout::Breakpoint,
     core::editor::CursorPosition cursor,
     const std::string& banner) {
-    if (!boxes_.beginPanelBox("##StatusBarBox", size, false)) {
-        boxes_.endPanelBox();
-        return;
-    }
-
     const auto& p = theme_.palette();
-    const auto* activeDoc = editor_.activeDocument();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
+    ImGui::PushStyleColor(ImGuiCol_Border, p.borderSubtle);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 3.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
 
-    boxes_.badge(
-        i18n_.format("editor.cursor_label", {
+    if (ImGui::BeginChild(
+            "##StatusBarBox",
+            size,
+            ImGuiChildFlags_Borders,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        const auto& meta = workspace_.metadata();
+        const auto& cfg = workspace_.config();
+        const auto* activeDoc = editor_.activeDocument();
+
+        const std::string projectSummary =
+            core::project::toString(meta.buildSystem) +
+            (meta.languageStandard.empty() ? "" : (" / " + meta.languageStandard));
+
+        boxes_.statusSegment("##StProj", projectSummary, false, true);
+        if (!cfg.activeTarget.empty()) {
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StTarget", cfg.activeTarget + " (" + cfg.buildType + ")", false, false);
+        }
+        if (!banner.empty()) {
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StBanner", banner, false, false);
+        }
+
+        const std::string cursorText = i18n_.format("editor.cursor_label", {
             {"line", std::to_string(cursor.line)},
             {"col", std::to_string(cursor.column)},
-        }),
-        p.borderStrong);
+        });
+        const std::string spacesText = i18n_.format("editor.spaces_label", {
+            {"size", std::to_string(cfg.tabSize)},
+        });
+        const std::string encodingText = i18n_.translate("status.encoding");
+        const std::string langText = activeDoc != nullptr ? activeDoc->languageId() : "plaintext";
 
-    ImGui::SameLine();
-    boxes_.badge(activeDoc != nullptr ? activeDoc->languageId() : "none", p.accent);
+        std::string localeText = i18n_.activeLocale();
+        for (char& ch : localeText) {
+            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
 
-    ImGui::SameLine();
-    boxes_.badge(i18n_.translate("status.encoding"), p.borderStrong);
+        const float rightW =
+            (ImGui::CalcTextSize(cursorText.c_str()).x + 14.0f) +
+            (ImGui::CalcTextSize(spacesText.c_str()).x + 14.0f) +
+            (ImGui::CalcTextSize(encodingText.c_str()).x + 14.0f) +
+            (ImGui::CalcTextSize(langText.c_str()).x + 14.0f) +
+            (ImGui::CalcTextSize(localeText.c_str()).x + 14.0f);
 
-    ImGui::SameLine();
-    std::string bpKey = "status.layout_wide";
-    if (breakpoint == layout::Breakpoint::Medium) {
-        bpKey = "status.layout_medium";
-    } else if (breakpoint == layout::Breakpoint::Compact) {
-        bpKey = "status.layout_compact";
+        const float winW = ImGui::GetWindowWidth();
+        if (winW - rightW > ImGui::GetCursorPosX() + 8.0f) {
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(winW - rightW - 2.0f);
+
+            boxes_.statusSegment("##StCursor", cursorText, false, false);
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StSpaces", spacesText, false, false);
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StEnc", encodingText, false, false);
+            ImGui::SameLine(0.0f, 0.0f);
+            boxes_.statusSegment("##StLang", langText, false, true);
+            ImGui::SameLine(0.0f, 0.0f);
+            if (boxes_.statusSegment("##StLocale", localeText, true, true)) {
+                const auto locales = i18n_.availableLocales();
+                if (locales.size() >= 2) {
+                    std::size_t nextIdx = 0;
+                    for (std::size_t i = 0; i < locales.size(); ++i) {
+                        if (locales[i].code == i18n_.activeLocale()) {
+                            nextIdx = (i + 1) % locales.size();
+                            break;
+                        }
+                    }
+                    i18n_.setLocale(locales[nextIdx].code);
+                    workspace_.updateConfig("locale", locales[nextIdx].code);
+                }
+            }
+        }
     }
-    boxes_.badge(i18n_.translate(bpKey), p.borderStrong);
+    ImGui::EndChild();
 
-    ImGui::SameLine();
-    boxes_.badge(workspace_.config().buildType, p.success);
-
-    if (!banner.empty()) {
-        ImGui::SameLine();
-        ImGui::TextColored(p.textSecondary, "%s", banner.c_str());
-    }
-
-    boxes_.endPanelBox();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
 }
 
 }

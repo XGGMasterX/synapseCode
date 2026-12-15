@@ -1,5 +1,6 @@
 #include "synapse/ui/views/TopBarView.hpp"
 
+#include <algorithm>
 #include <imgui_stdlib.h>
 
 namespace synapse::ui::views {
@@ -16,118 +17,142 @@ TopBarView::TopBarView(
       boxes_(boxes),
       theme_(theme) {}
 
-void TopBarView::render(const ImVec2& size, TopBarState& state) {
-    if (!boxes_.beginPanelBox("##TopBarBox", size, false)) {
-        boxes_.endPanelBox();
+void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
+    if (!boxes_.beginBox("##TopBarBox", size, false, ImVec2(8.0f, 5.0f))) {
+        boxes_.endBox();
         return;
     }
 
     const auto& p = theme_.palette();
-    boxes_.badge(i18n_.translate("app.title"), p.accent);
+    const float barWidth = ImGui::GetContentRegionAvail().x;
 
-    ImGui::SameLine();
-    const auto& meta = workspace_.metadata();
-    boxes_.badge(
-        core::project::toString(meta.buildSystem) + " | " + core::project::toString(meta.ecosystem),
-        meta.buildSystem == core::project::BuildSystem::Unknown ? p.textMuted : p.success);
+    if (boxes_.boxMenuButton(i18n_.translate("menu.file"))) {
+        ImGui::OpenPopup("##FileMenuPopup");
+    }
+    if (ImGui::BeginPopup("##FileMenuPopup")) {
+        if (ImGui::MenuItem(i18n_.translate("menu.open_workspace").c_str())) {
+            openWorkspacePopupRequested_ = true;
+        }
+        if (ImGui::MenuItem(
+                i18n_.translate("menu.save").c_str(),
+                "Ctrl+S",
+                false,
+                editor_.activeDocument() != nullptr)) {
+            if (editor_.saveActive() && editor_.activeDocument() != nullptr) {
+                state.statusBanner = i18n_.format(
+                    "status.file_saved",
+                    {{"file", editor_.activeDocument()->displayName()}});
+            }
+        }
+        if (ImGui::MenuItem(i18n_.translate("menu.reload").c_str())) {
+            workspace_.refresh();
+            state.statusBanner = i18n_.translate("status.workspace_ready");
+        }
+        ImGui::EndPopup();
+    }
 
-    ImGui::SameLine();
-    const float inputWidth = (state.breakpoint == layout::Breakpoint::Compact) ? 140.0f : 230.0f;
-    ImGui::SetNextItemWidth(inputWidth);
-    const std::string placeholder = i18n_.translate("topbar.workspace_path_placeholder");
-    if (ImGui::InputTextWithHint(
-            "##WorkspacePath",
-            placeholder.c_str(),
+    ImGui::SameLine(0.0f, 2.0f);
+    if (boxes_.boxMenuButton(i18n_.translate("menu.edit"))) {
+        ImGui::OpenPopup("##EditMenuPopup");
+    }
+    if (ImGui::BeginPopup("##EditMenuPopup")) {
+        if (ImGui::MenuItem(i18n_.translate("menu.undo").c_str(), "Ctrl+Z", false, editor_.canUndo())) {
+            editor_.undo();
+        }
+        if (ImGui::MenuItem(i18n_.translate("menu.redo").c_str(), "Ctrl+Y", false, editor_.canRedo())) {
+            editor_.redo();
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine(0.0f, 2.0f);
+    if (boxes_.boxMenuButton(i18n_.translate("menu.view"))) {
+        ImGui::OpenPopup("##ViewMenuPopup");
+    }
+    if (ImGui::BeginPopup("##ViewMenuPopup")) {
+        if (ImGui::MenuItem(i18n_.translate("menu.toggle_sidebar").c_str(), nullptr, state.showLeftSidebar)) {
+            state.showLeftSidebar = !state.showLeftSidebar;
+        }
+        if (ImGui::MenuItem(i18n_.translate("menu.toggle_bottom").c_str(), nullptr, state.showBottomPanel)) {
+            state.showBottomPanel = !state.showBottomPanel;
+        }
+        if (ImGui::MenuItem(i18n_.translate("menu.toggle_ax").c_str(), nullptr, state.showRightSidebar)) {
+            state.showRightSidebar = !state.showRightSidebar;
+        }
+        ImGui::EndPopup();
+    }
+
+    const std::string wsLabel = workspace_.metadata().projectName.empty()
+                                    ? i18n_.translate("app.title")
+                                    : workspace_.metadata().projectName;
+    const float centerBoxW = std::clamp(barWidth * 0.30f, 140.0f, 320.0f);
+    const float centerX = (barWidth - centerBoxW) * 0.5f;
+    if (centerX > ImGui::GetCursorPosX() + 12.0f) {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(centerX);
+        if (boxes_.boxButton(wsLabel + "##WorkspaceSwitcher", ImVec2(centerBoxW, 22.0f), false)) {
+            openWorkspacePopupRequested_ = true;
+        }
+    }
+
+    if (openWorkspacePopupRequested_) {
+        state.workspaceInput = workspace_.rootPath().generic_string();
+        ImGui::OpenPopup("##OpenWorkspaceModal");
+        openWorkspacePopupRequested_ = false;
+    }
+
+    if (ImGui::BeginPopup("##OpenWorkspaceModal")) {
+        ImGui::TextColored(p.textSecondary, "%s", i18n_.translate("topbar.workspace").c_str());
+        ImGui::SetNextItemWidth(320.0f);
+        const std::string hint = i18n_.translate("topbar.workspace_path_placeholder");
+        bool submit = ImGui::InputTextWithHint(
+            "##ModalWsPath",
+            hint.c_str(),
             &state.workspaceInput,
-            ImGuiInputTextFlags_EnterReturnsTrue)) {
-        if (workspace_.openWorkspace(state.workspaceInput)) {
-            state.statusBanner = i18n_.translate("status.workspace_ready");
-        }
-    }
-
-    ImGui::SameLine();
-    if (boxes_.boxButton(i18n_.translate("topbar.open_workspace") + "##OpenWs", ImVec2(0.0f, 28.0f), true)) {
-        if (workspace_.openWorkspace(state.workspaceInput)) {
-            state.statusBanner = i18n_.translate("status.workspace_ready");
-        }
-    }
-
-    ImGui::SameLine();
-    if (boxes_.boxButton(i18n_.translate("topbar.save") + "##SaveDoc", ImVec2(0.0f, 28.0f), false,
-                         editor_.activeDocument() == nullptr)) {
-        if (editor_.saveActive() && editor_.activeDocument() != nullptr) {
-            state.statusBanner = i18n_.format(
-                "status.file_saved",
-                {{"file", editor_.activeDocument()->displayName()}});
-        }
-    }
-
-    ImGui::SameLine();
-    if (boxes_.boxButton(i18n_.translate("topbar.undo") + "##UndoDoc", ImVec2(0.0f, 28.0f), false,
-                         !editor_.canUndo())) {
-        editor_.undo();
-    }
-
-    ImGui::SameLine();
-    if (boxes_.boxButton(i18n_.translate("topbar.redo") + "##RedoDoc", ImVec2(0.0f, 28.0f), false,
-                         !editor_.canRedo())) {
-        editor_.redo();
-    }
-
-    if (state.breakpoint != layout::Breakpoint::Compact) {
+            ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
-        if (boxes_.boxToggle(i18n_.translate("topbar.explorer") + "##ToggleLeft", state.showLeftPanel,
-                             ImVec2(0.0f, 28.0f))) {
-            state.showLeftPanel = !state.showLeftPanel;
+        if (boxes_.boxButton(i18n_.translate("topbar.open_workspace") + "##ModalOpenBtn", ImVec2(0.0f, 24.0f), true)) {
+            submit = true;
         }
-        ImGui::SameLine();
-        if (boxes_.boxToggle(i18n_.translate("topbar.ax_panel") + "##ToggleRight", state.showRightPanel,
-                             ImVec2(0.0f, 28.0f))) {
-            state.showRightPanel = !state.showRightPanel;
-        }
-    }
-
-    const auto locales = i18n_.availableLocales();
-    if (!locales.empty()) {
-        ImGui::SameLine();
-        for (const auto& loc : locales) {
-            const bool isActive = loc.code == i18n_.activeLocale();
-            std::string upperCode = loc.code;
-            for (char& ch : upperCode) {
-                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        if (submit && !state.workspaceInput.empty()) {
+            if (workspace_.openWorkspace(state.workspaceInput)) {
+                state.statusBanner = i18n_.translate("status.workspace_ready");
+                ImGui::CloseCurrentPopup();
             }
-            if (boxes_.boxToggle(upperCode + "##Locale_" + loc.code, isActive, ImVec2(40.0f, 28.0f))) {
-                i18n_.setLocale(loc.code);
-                workspace_.updateConfig("locale", loc.code);
-            }
-            ImGui::SameLine();
         }
-        ImGui::NewLine();
+        ImGui::EndPopup();
     }
 
-    if (state.breakpoint == layout::Breakpoint::Compact) {
-        if (boxes_.boxToggle(i18n_.translate("topbar.explorer") + "##CTabExp",
-                             state.compactTab == layout::CompactTab::Explorer, ImVec2(0.0f, 26.0f))) {
-            state.compactTab = layout::CompactTab::Explorer;
-        }
-        ImGui::SameLine();
-        if (boxes_.boxToggle(i18n_.translate("topbar.editor") + "##CTabEd",
-                             state.compactTab == layout::CompactTab::Editor, ImVec2(0.0f, 26.0f))) {
-            state.compactTab = layout::CompactTab::Editor;
-        }
-        ImGui::SameLine();
-        if (boxes_.boxToggle(i18n_.translate("topbar.project") + "##CTabProj",
-                             state.compactTab == layout::CompactTab::Project, ImVec2(0.0f, 26.0f))) {
-            state.compactTab = layout::CompactTab::Project;
-        }
-        ImGui::SameLine();
-        if (boxes_.boxToggle(i18n_.translate("topbar.ax_panel") + "##CTabAx",
-                             state.compactTab == layout::CompactTab::Ax, ImVec2(0.0f, 26.0f))) {
-            state.compactTab = layout::CompactTab::Ax;
-        }
+    const float rightControlsW = 3.0f * 24.0f + 2.0f * 4.0f;
+    const float rightStartX = std::max(ImGui::GetCursorPosX() + 8.0f, barWidth - rightControlsW + 8.0f);
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(rightStartX);
+
+    if (boxes_.boxPaneToggle(
+            "##PaneLeft",
+            widgets::PaneIcon::LeftSidebar,
+            i18n_.translate("menu.toggle_sidebar"),
+            state.showLeftSidebar)) {
+        state.showLeftSidebar = !state.showLeftSidebar;
+    }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (boxes_.boxPaneToggle(
+            "##PaneBottom",
+            widgets::PaneIcon::BottomPanel,
+            i18n_.translate("menu.toggle_bottom"),
+            state.showBottomPanel)) {
+        state.showBottomPanel = !state.showBottomPanel;
+    }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (boxes_.boxPaneToggle(
+            "##PaneRight",
+            widgets::PaneIcon::RightSidebar,
+            i18n_.translate("menu.toggle_ax"),
+            state.showRightSidebar)) {
+        state.showRightSidebar = !state.showRightSidebar;
     }
 
-    boxes_.endPanelBox();
+    boxes_.endBox();
 }
 
 }

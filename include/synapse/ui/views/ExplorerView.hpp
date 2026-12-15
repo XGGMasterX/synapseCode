@@ -26,7 +26,7 @@ public:
     void render(const ImVec2& size) override;
 
 private:
-    void renderEntry(const core::filesystem::FileEntry& entry, int depth, std::size_t& fileCounter);
+    void renderEntry(const core::filesystem::FileEntry& entry, int depth);
     bool matchesFilter(const core::filesystem::FileEntry& entry) const;
 
     core::i18n::ILocalizationService& i18n_;
@@ -36,6 +36,7 @@ private:
     const theme::ThemeEngine& theme_;
     std::function<void()> onFileOpened_;
     std::string filterText_;
+    std::string syncedRoot_;
     std::unordered_set<std::string> expandedDirs_;
 };
 

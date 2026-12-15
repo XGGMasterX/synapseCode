@@ -1,4 +1,5 @@
 #include "synapse/ui/views/ExplorerView.hpp"
+#include "synapse/core/editor/Document.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -48,24 +49,15 @@ bool ExplorerView::matchesFilter(const core::filesystem::FileEntry& entry) const
     return false;
 }
 
-void ExplorerView::renderEntry(
-    const core::filesystem::FileEntry& entry,
-    int depth,
-    std::size_t& fileCounter) {
+void ExplorerView::renderEntry(const core::filesystem::FileEntry& entry, int depth) {
     if (!matchesFilter(entry)) {
         return;
-    }
-
-    const float indentPx = static_cast<float>(depth) * 12.0f;
-    if (indentPx > 0.0f) {
-        ImGui::Indent(indentPx);
     }
 
     const std::string key = entry.path.generic_string();
     if (entry.isDirectory) {
         const bool expanded = !filterText_.empty() || expandedDirs_.contains(key);
-        const std::string prefix = expanded ? "[-] " : "[+] ";
-        if (boxes_.boxTile("##dir_" + key, prefix + entry.name, "", expanded, 28.0f)) {
+        if (boxes_.boxTreeRow("##dir_" + key, depth, entry.name, "", true, expanded, false)) {
             if (expandedDirs_.contains(key)) {
                 expandedDirs_.erase(key);
             } else {
@@ -74,49 +66,64 @@ void ExplorerView::renderEntry(
         }
         if (expanded) {
             for (const auto& child : entry.children) {
-                renderEntry(child, depth + 1, fileCounter);
+                renderEntry(child, depth + 1);
             }
         }
     } else {
-        ++fileCounter;
         const auto* active = editor_.activeDocument();
         const bool selected = active != nullptr && active->path() == entry.path;
-        if (boxes_.boxTile("##file_" + key, entry.name, "", selected, 28.0f)) {
+        const std::string lang = core::editor::Document::detectLanguageId(entry.path);
+        if (boxes_.boxTreeRow("##file_" + key, depth, entry.name, lang, false, false, selected)) {
             if (editor_.openFile(entry.path) && onFileOpened_) {
                 onFileOpened_();
             }
         }
     }
-
-    if (indentPx > 0.0f) {
-        ImGui::Unindent(indentPx);
-    }
 }
 
 void ExplorerView::render(const ImVec2& size) {
-    if (!boxes_.beginPanelBox("##ExplorerPanel", size, true)) {
-        boxes_.endPanelBox();
+    if (!boxes_.beginBox("##ExplorerBox", size, false, ImVec2(0.0f, 0.0f))) {
+        boxes_.endBox();
         return;
     }
 
-    const auto& tree = workspace_.fileTree();
-    boxes_.sectionHeader(i18n_.translate("explorer.title"), workspace_.metadata().projectName);
-
-    ImGui::SetNextItemWidth(-1.0f);
-    const std::string hint = i18n_.translate("explorer.filter_placeholder");
-    ImGui::InputTextWithHint("##FileFilter", hint.c_str(), &filterText_);
-    ImGui::Spacing();
-
-    if (tree.children.empty()) {
-        ImGui::TextColored(theme_.palette().textMuted, "%s", i18n_.translate("explorer.empty").c_str());
-    } else {
-        std::size_t fileCount = 0;
-        for (const auto& child : tree.children) {
-            renderEntry(child, 0, fileCount);
+    const std::string currentRoot = workspace_.rootPath().generic_string();
+    if (syncedRoot_ != currentRoot) {
+        syncedRoot_ = currentRoot;
+        expandedDirs_.clear();
+        for (const auto& child : workspace_.fileTree().children) {
+            if (child.isDirectory && (child.name == "src" || child.name == "include" || child.name == "app")) {
+                expandedDirs_.insert(child.path.generic_string());
+            }
         }
     }
 
-    boxes_.endPanelBox();
+    boxes_.boxHeaderBar(i18n_.translate("explorer.title"), workspace_.metadata().projectName);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
+    ImGui::BeginChild("##ExplorerFilterWrap", ImVec2(0.0f, 34.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    ImGui::SetCursorPos(ImVec2(6.0f, 5.0f));
+    ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 6.0f, 40.0f));
+    const std::string hint = i18n_.translate("explorer.filter_placeholder");
+    ImGui::InputTextWithHint("##FileFilter", hint.c_str(), &filterText_);
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 1.0f));
+    ImGui::BeginChild("##ExplorerTreeScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
+    const auto& tree = workspace_.fileTree();
+    if (tree.children.empty()) {
+        ImGui::SetCursorPos(ImVec2(10.0f, 8.0f));
+        ImGui::TextColored(theme_.palette().textMuted, "%s", i18n_.translate("explorer.empty").c_str());
+    } else {
+        for (const auto& child : tree.children) {
+            renderEntry(child, 0);
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+
+    boxes_.endBox();
 }
 
 }

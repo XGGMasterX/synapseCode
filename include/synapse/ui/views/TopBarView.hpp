@@ -10,14 +10,24 @@
 
 namespace synapse::ui::views {
 
-struct TopBarState {
-    bool showLeftPanel{true};
-    bool showRightPanel{true};
-    bool leftShowsProject{false};
+enum class SidebarSection {
+    Explorer,
+    Search,
+    Project
+};
+
+struct WorkbenchState {
+    bool showLeftSidebar{true};
+    bool showRightSidebar{false};
+    bool showBottomPanel{false};
+    SidebarSection leftSection{SidebarSection::Explorer};
     layout::CompactTab compactTab{layout::CompactTab::Editor};
     layout::Breakpoint breakpoint{layout::Breakpoint::Wide};
     std::string workspaceInput;
     std::string statusBanner;
+    float leftSidebarWidth{250.0f};
+    float rightSidebarWidth{330.0f};
+    float bottomPanelHeight{190.0f};
 };
 
 class TopBarView {
@@ -29,7 +39,7 @@ public:
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme);
 
-    void render(const ImVec2& size, TopBarState& state);
+    void render(const ImVec2& size, WorkbenchState& state);
 
 private:
     core::i18n::ILocalizationService& i18n_;
@@ -37,6 +47,7 @@ private:
     core::editor::EditorService& editor_;
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
+    bool openWorkspacePopupRequested_{false};
 };
 
 }

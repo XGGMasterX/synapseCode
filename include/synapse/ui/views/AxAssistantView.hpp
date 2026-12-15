@@ -43,9 +43,9 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
 
+    bool agentMode_{false};
     int selectedToolIndex_{0};
-    std::string argsInput_{"{}"};
-    std::string promptInput_;
+    std::string composerInput_;
     std::vector<StreamEntry> stream_;
 };
 
