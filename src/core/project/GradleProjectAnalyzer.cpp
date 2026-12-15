@@ -213,9 +213,10 @@ void GradleProjectAnalyzer::parseBuildFile(
     }
 
     std::smatch match;
-    static const std::regex versionRegex(R"(version\s*=\s*["']([^"']+)["']|version\s+["']([^"']+)["'])");
+    static const std::regex versionRegex(
+        R"((?:^|\n)[ \t]*version[ \t]*(?:=[ \t]*|[ \t]+)["']([^"']+)["'])");
     if (metadata.version.empty() && std::regex_search(content, match, versionRegex)) {
-        metadata.version = match[1].matched ? match[1].str() : match[2].str();
+        metadata.version = match[1].str();
     }
 
     static const std::regex jvmToolchainRegex(
