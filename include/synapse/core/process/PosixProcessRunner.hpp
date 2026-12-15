@@ -10,6 +10,12 @@ public:
         const std::vector<std::string>& args,
         const std::filesystem::path& workingDir = {},
         const std::string& stdIn = {}) const override;
+
+    ProcessResult runStreaming(
+        const std::vector<std::string>& args,
+        const ProcessOptions& options,
+        const OutputChunkCallback& onOutput,
+        const std::atomic<bool>* cancelFlag = nullptr) const override;
 };
 
 }

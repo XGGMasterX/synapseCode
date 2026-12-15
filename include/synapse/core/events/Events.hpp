@@ -48,4 +48,19 @@ struct GitStatusUpdatedEvent {
     std::size_t changedFiles{0};
 };
 
+struct BuildStartedEvent {
+    std::string action;
+    std::string commandLine;
+};
+
+struct BuildFinishedEvent {
+    std::string action;
+    int exitCode{0};
+    bool cancelled{false};
+};
+
+struct ThemeChangedEvent {
+    std::string themeId;
+};
+
 }
