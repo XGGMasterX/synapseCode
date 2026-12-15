@@ -1,0 +1,168 @@
+#include "synapse/core/filesystem/LocalFileSystem.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+namespace synapse::core::filesystem {
+
+LocalFileSystem::LocalFileSystem()
+    : ignoredNames_{
+          ".git",
+          ".local",
+          ".gradle",
+          ".idea",
+          ".vscode",
+          ".cache",
+          "build",
+          "out",
+          "target",
+          "node_modules",
+          "__pycache__"} {}
+
+bool LocalFileSystem::exists(const std::filesystem::path& path) const {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
+}
+
+bool LocalFileSystem::isDirectory(const std::filesystem::path& path) const {
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec);
+}
+
+bool LocalFileSystem::isRegularFile(const std::filesystem::path& path) const {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+}
+
+std::optional<std::string> LocalFileSystem::readText(const std::filesystem::path& path) const {
+    std::ifstream stream(path, std::ios::in | std::ios::binary);
+    if (!stream.is_open()) {
+        return std::nullopt;
+    }
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    return buffer.str();
+}
+
+bool LocalFileSystem::writeText(const std::filesystem::path& path, const std::string& content) const {
+    if (path.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    std::ofstream stream(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!stream.is_open()) {
+        return false;
+    }
+    stream.write(content.data(), static_cast<std::streamsize>(content.size()));
+    return stream.good();
+}
+
+bool LocalFileSystem::createDirectories(const std::filesystem::path& path) const {
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) {
+        return std::filesystem::is_directory(path, ec);
+    }
+    return std::filesystem::create_directories(path, ec);
+}
+
+bool LocalFileSystem::shouldIgnore(const std::string& entryName) const {
+    if (ignoredNames_.contains(entryName)) {
+        return true;
+    }
+    if (entryName.rfind("cmake-build-", 0) == 0) {
+        return true;
+    }
+    return false;
+}
+
+FileEntry LocalFileSystem::listTree(const std::filesystem::path& root, std::size_t maxDepth) const {
+    return scanDirectory(root, 0, maxDepth);
+}
+
+FileEntry LocalFileSystem::scanDirectory(
+    const std::filesystem::path& dir,
+    std::size_t currentDepth,
+    std::size_t maxDepth) const {
+    FileEntry rootEntry;
+    rootEntry.path = dir;
+    rootEntry.name = dir.filename().string();
+    if (rootEntry.name.empty()) {
+        rootEntry.name = dir.string();
+    }
+    rootEntry.isDirectory = isDirectory(dir);
+
+    if (!rootEntry.isDirectory || currentDepth >= maxDepth) {
+        return rootEntry;
+    }
+
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (ec) {
+            break;
+        }
+        const std::string name = entry.path().filename().string();
+        if (shouldIgnore(name)) {
+            continue;
+        }
+
+        std::error_code statusEc;
+        if (entry.is_directory(statusEc)) {
+            rootEntry.children.push_back(scanDirectory(entry.path(), currentDepth + 1, maxDepth));
+        } else if (entry.is_regular_file(statusEc)) {
+            FileEntry child;
+            child.path = entry.path();
+            child.name = name;
+            child.isDirectory = false;
+            child.sizeBytes = entry.file_size(statusEc);
+            rootEntry.children.push_back(std::move(child));
+        }
+    }
+
+    std::sort(rootEntry.children.begin(), rootEntry.children.end(),
+              [](const FileEntry& lhs, const FileEntry& rhs) {
+                  if (lhs.isDirectory != rhs.isDirectory) {
+                      return lhs.isDirectory > rhs.isDirectory;
+                  }
+                  return lhs.name < rhs.name;
+              });
+
+    return rootEntry;
+}
+
+std::vector<std::filesystem::path> LocalFileSystem::listFilesRecursive(
+    const std::filesystem::path& root,
+    std::size_t maxDepth) const {
+    std::vector<std::filesystem::path> files;
+    collectFiles(root, 0, maxDepth, files);
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+void LocalFileSystem::collectFiles(
+    const std::filesystem::path& dir,
+    std::size_t currentDepth,
+    std::size_t maxDepth,
+    std::vector<std::filesystem::path>& out) const {
+    if (!isDirectory(dir) || currentDepth >= maxDepth) {
+        return;
+    }
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (ec) {
+            break;
+        }
+        const std::string name = entry.path().filename().string();
+        if (shouldIgnore(name)) {
+            continue;
+        }
+        std::error_code statusEc;
+        if (entry.is_directory(statusEc)) {
+            collectFiles(entry.path(), currentDepth + 1, maxDepth, out);
+        } else if (entry.is_regular_file(statusEc)) {
+            out.push_back(entry.path());
+        }
+    }
+}
+
+}

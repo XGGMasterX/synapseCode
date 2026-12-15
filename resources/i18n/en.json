@@ -1,0 +1,91 @@
+{
+  "_meta": {
+    "code": "en",
+    "name": "English"
+  },
+  "app": {
+    "title": "SynapseCode",
+    "subtitle": "Minimalist AX/AI Code Editor"
+  },
+  "topbar": {
+    "workspace": "Workspace",
+    "open_workspace": "Open",
+    "reload": "Reload",
+    "save": "Save",
+    "undo": "Undo",
+    "redo": "Redo",
+    "explorer": "Explorer",
+    "project": "Project",
+    "editor": "Editor",
+    "ax_panel": "AX / AI",
+    "language": "Lang",
+    "workspace_path_placeholder": "Enter workspace path..."
+  },
+  "explorer": {
+    "title": "WORKSPACE FILES",
+    "empty": "No files found in workspace.",
+    "filter_placeholder": "Filter files...",
+    "files_count": "{count} files"
+  },
+  "editor": {
+    "title": "CODE EDITOR",
+    "empty_title": "No File Selected",
+    "empty_hint": "Select a source or build file from the Workspace box to start editing.",
+    "dirty_badge": "MODIFIED",
+    "saved_badge": "SAVED",
+    "lines_label": "Lines",
+    "chars_label": "Chars",
+    "cursor_label": "Ln {line}, Col {col}",
+    "close_tab": "x"
+  },
+  "project": {
+    "title": "PROJECT INTELLIGENCE",
+    "ecosystem": "Ecosystem",
+    "build_system": "Build System",
+    "standard": "Standard / JVM",
+    "targets": "Targets",
+    "dependencies": "Dependencies",
+    "modules": "Modules",
+    "source_roots": "Source Roots",
+    "config_files": "Build Files",
+    "configuration": "PROJECT CONFIGURATION",
+    "active_target": "Active Target",
+    "build_type": "Build Type",
+    "build_dir": "Build Directory",
+    "tab_size": "Tab Size",
+    "agent_cli": "External Agent CLI",
+    "apply_config": "Apply Config",
+    "config_saved": "Configuration saved",
+    "none_detected": "None detected",
+    "rescan": "Rescan"
+  },
+  "ax": {
+    "title": "AX / AI INTERFACE",
+    "subtitle": "Structured Code & Project Automation",
+    "quick_actions": "QUICK AX TOOLS",
+    "inspect_project": "Inspect Project",
+    "show_manifest": "AX Manifest",
+    "list_tree": "Workspace Tree",
+    "read_config": "Read Config",
+    "tool_runner": "EXECUTE AX TOOL",
+    "tool_label": "Tool",
+    "args_label": "JSON Arguments",
+    "run_tool": "Execute Tool",
+    "cli_bridge": "CLI AGENT PROMPT",
+    "prompt_placeholder": "Ask external CLI agent or describe a config/code task...",
+    "send_prompt": "Run Prompt",
+    "output_title": "AX OUTPUT STREAM",
+    "clear_output": "Clear",
+    "status_ready": "AX READY",
+    "status_ok": "OK",
+    "status_error": "ERROR"
+  },
+  "status": {
+    "workspace_ready": "Workspace loaded",
+    "file_saved": "Saved {file}",
+    "encoding": "UTF-8",
+    "layout_wide": "WIDE",
+    "layout_medium": "MEDIUM",
+    "layout_compact": "COMPACT"
+  }
+}

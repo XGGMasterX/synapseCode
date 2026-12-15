@@ -1,0 +1,91 @@
+{
+  "_meta": {
+    "code": "es",
+    "name": "Español"
+  },
+  "app": {
+    "title": "SynapseCode",
+    "subtitle": "Editor Minimalista con AX/AI"
+  },
+  "topbar": {
+    "workspace": "Proyecto",
+    "open_workspace": "Abrir",
+    "reload": "Recargar",
+    "save": "Guardar",
+    "undo": "Deshacer",
+    "redo": "Rehacer",
+    "explorer": "Explorador",
+    "project": "Proyecto",
+    "editor": "Editor",
+    "ax_panel": "AX / IA",
+    "language": "Idioma",
+    "workspace_path_placeholder": "Ruta del proyecto..."
+  },
+  "explorer": {
+    "title": "ARCHIVOS DEL PROYECTO",
+    "empty": "No se encontraron archivos en el directorio.",
+    "filter_placeholder": "Filtrar archivos...",
+    "files_count": "{count} archivos"
+  },
+  "editor": {
+    "title": "EDITOR DE CODIGO",
+    "empty_title": "Sin Archivo Abierto",
+    "empty_hint": "Selecciona un archivo fuente o de configuracion desde el Explorador.",
+    "dirty_badge": "MODIFICADO",
+    "saved_badge": "GUARDADO",
+    "lines_label": "Lineas",
+    "chars_label": "Caracteres",
+    "cursor_label": "Lin {line}, Col {col}",
+    "close_tab": "x"
+  },
+  "project": {
+    "title": "INTELIGENCIA DEL PROYECTO",
+    "ecosystem": "Ecosistema",
+    "build_system": "Compilacion",
+    "standard": "Estandar / JVM",
+    "targets": "Objetivos",
+    "dependencies": "Dependencias",
+    "modules": "Modulos",
+    "source_roots": "Fuentes",
+    "config_files": "Archivos Build",
+    "configuration": "CONFIGURACION DEL PROYECTO",
+    "active_target": "Objetivo Activo",
+    "build_type": "Tipo de Build",
+    "build_dir": "Directorio Build",
+    "tab_size": "Tabulacion",
+    "agent_cli": "CLI de Agente Externo",
+    "apply_config": "Aplicar Config",
+    "config_saved": "Configuracion guardada",
+    "none_detected": "No detectado",
+    "rescan": "Reanalizar"
+  },
+  "ax": {
+    "title": "INTERFAZ AX / IA",
+    "subtitle": "Automatizacion de Codigo y Proyecto",
+    "quick_actions": "HERRAMIENTAS AX RAPIDAS",
+    "inspect_project": "Inspeccionar",
+    "show_manifest": "Manifiesto AX",
+    "list_tree": "Arbol",
+    "read_config": "Ver Config",
+    "tool_runner": "EJECUTAR HERRAMIENTA AX",
+    "tool_label": "Herramienta",
+    "args_label": "Argumentos JSON",
+    "run_tool": "Ejecutar",
+    "cli_bridge": "PROMPT DE AGENTE CLI",
+    "prompt_placeholder": "Envia una tarea de codigo o configuracion al agente CLI...",
+    "send_prompt": "Enviar",
+    "output_title": "SALIDA AX",
+    "clear_output": "Limpiar",
+    "status_ready": "AX LISTO",
+    "status_ok": "OK",
+    "status_error": "ERROR"
+  },
+  "status": {
+    "workspace_ready": "Proyecto cargado",
+    "file_saved": "Guardado {file}",
+    "encoding": "UTF-8",
+    "layout_wide": "AMPLIO",
+    "layout_medium": "MEDIO",
+    "layout_compact": "COMPACTO"
+  }
+}
