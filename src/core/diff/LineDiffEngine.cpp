@@ -1,6 +1,7 @@
 #include "synapse/core/diff/LineDiffEngine.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <sstream>
 
 namespace synapse::core::diff {
