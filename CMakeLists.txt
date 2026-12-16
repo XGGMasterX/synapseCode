@@ -31,6 +31,7 @@ endif()
 
 add_library(synapse_core STATIC
     ${SYNAPSE_CORE_PLATFORM_SOURCES}
+    src/core/config/UserPreferencesService.cpp
     src/core/events/EventBus.cpp
     src/core/filesystem/LocalFileSystem.cpp
     src/core/i18n/JsonLocalizationService.cpp
@@ -138,6 +139,7 @@ if(SYNAPSE_BUILD_GUI)
         src/ui/views/AxAssistantView.cpp
         src/ui/views/StatusBarView.cpp
         src/ui/views/ThemeSettingsView.cpp
+        src/ui/views/MainMenuView.cpp
         src/ui/app/WindowHost.cpp
         src/ui/app/EditorApplication.cpp
         src/ui/main.cpp

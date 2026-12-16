@@ -155,6 +155,22 @@ std::filesystem::path homeDirectory() {
 #endif
 }
 
+std::filesystem::path userConfigDirectory() {
+#ifdef _WIN32
+    if (const char* appData = std::getenv("APPDATA"); appData != nullptr && appData[0] != '\0') {
+        return std::filesystem::path(appData) / "SynapseCode";
+    }
+    const auto home = homeDirectory();
+    return home.empty() ? std::filesystem::path(".synapsecode") : (home / ".synapsecode");
+#else
+    if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && xdg[0] != '\0') {
+        return std::filesystem::path(xdg) / "synapsecode";
+    }
+    const auto home = homeDirectory();
+    return home.empty() ? std::filesystem::path(".synapsecode") : (home / ".config" / "synapsecode");
+#endif
+}
+
 std::string sharedLibraryExtension() {
 #ifdef _WIN32
     return ".dll";
