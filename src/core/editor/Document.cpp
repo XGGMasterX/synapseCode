@@ -148,6 +148,52 @@ std::string Document::detectLanguageId(const std::filesystem::path& path) {
     if (ext == ".json") {
         return "json";
     }
+    if (ext == ".py" || ext == ".pyw") {
+        return "python";
+    }
+    if (ext == ".js" || ext == ".mjs" || ext == ".cjs" || ext == ".jsx") {
+        return "javascript";
+    }
+    if (ext == ".ts" || ext == ".mts" || ext == ".cts" || ext == ".tsx") {
+        return "typescript";
+    }
+    if (ext == ".rs") {
+        return "rust";
+    }
+    if (ext == ".go") {
+        return "go";
+    }
+    if (ext == ".cs") {
+        return "csharp";
+    }
+    if (ext == ".sh" || ext == ".bash" || ext == ".zsh" || filename == ".bashrc" || filename == ".zshrc") {
+        return "shell";
+    }
+    if (ext == ".yml" || ext == ".yaml") {
+        return "yaml";
+    }
+    if (ext == ".toml") {
+        return "toml";
+    }
+    if (ext == ".xml" || ext == ".svg" || ext == ".csproj" || ext == ".plist") {
+        return "xml";
+    }
+    if (ext == ".html" || ext == ".htm") {
+        return "html";
+    }
+    if (ext == ".css" || ext == ".scss") {
+        return "css";
+    }
+    if (ext == ".sql") {
+        return "sql";
+    }
+    if (ext == ".md" || ext == ".markdown") {
+        return "markdown";
+    }
+    if (ext == ".glsl" || ext == ".vert" || ext == ".frag" || ext == ".comp" ||
+        ext == ".geom" || ext == ".tesc" || ext == ".tese") {
+        return "glsl";
+    }
     return "plaintext";
 }
 

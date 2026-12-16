@@ -49,20 +49,23 @@ BoxWidgets::BoxWidgets(const theme::ThemeEngine& theme)
 
 ImVec4 BoxWidgets::fileIconColor(const std::string& languageId) const {
     const auto& p = theme_.palette();
-    if (languageId == "cpp") {
+    if (languageId == "cpp" || languageId == "csharp" || languageId == "glsl") {
         return p.syntaxKeyword;
     }
-    if (languageId == "cmake") {
+    if (languageId == "cmake" || languageId == "rust" || languageId == "go") {
         return p.syntaxType;
     }
-    if (languageId == "gradle" || languageId == "kotlin") {
+    if (languageId == "gradle" || languageId == "kotlin" || languageId == "typescript") {
         return p.syntaxPreprocessor;
     }
-    if (languageId == "java") {
+    if (languageId == "java" || languageId == "python" || languageId == "javascript") {
         return p.syntaxString;
     }
-    if (languageId == "json") {
+    if (languageId == "json" || languageId == "yaml" || languageId == "toml" || languageId == "sql") {
         return p.syntaxNumber;
+    }
+    if (languageId == "shell" || languageId == "html" || languageId == "css" || languageId == "xml") {
+        return p.syntaxFunction;
     }
     return p.textMuted;
 }
