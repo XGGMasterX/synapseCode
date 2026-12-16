@@ -57,7 +57,7 @@ jobs:
           else
             TAG="${GITHUB_REF_NAME}"
             RAW_VER="${TAG#v}"
-            if [[ "${RAW_VER}" == *-* || "${RAW_VER}" == 0.0.* ]]; then
+            if [[ "${RAW_VER}" == *-* ]]; then
               PRERELEASE="true"
             else
               PRERELEASE="false"
