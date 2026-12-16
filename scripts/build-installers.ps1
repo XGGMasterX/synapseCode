@@ -34,7 +34,14 @@ cmake --build $BuildDir --parallel $Jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 cpack --config (Join-Path $BuildDir "CPackConfig.cmake") -B $OutDir -G "NSIS;ZIP"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) {
+    $NsisLog = Join-Path $OutDir "_CPack_Packages\win64\NSIS\NSISOutput.log"
+    if (Test-Path $NsisLog) {
+        Write-Host "--- NSISOutput.log ---"
+        Get-Content $NsisLog
+    }
+    exit $LASTEXITCODE
+}
 
 $NsisExe = Join-Path $OutDir "SynapseCode-$CleanVersion-win64.exe"
 $SetupExe = Join-Path $OutDir "SynapseCode-$CleanVersion-win64-setup.exe"
