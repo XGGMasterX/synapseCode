@@ -38,7 +38,9 @@ CodeEditorView::CodeEditorView(
     const core::syntax::SyntaxTokenizerRegistry& tokenizers,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme,
-    std::function<void()> onFileModified)
+    std::function<void()> onFileModified,
+    const core::filesystem::IFileSystem* fileSystem,
+    const core::git::IGitService* gitService)
     : i18n_(i18n),
       workspace_(workspace),
       editor_(editor),
@@ -47,7 +49,212 @@ CodeEditorView::CodeEditorView(
       boxes_(boxes),
       theme_(theme),
       onFileModified_(std::move(onFileModified)),
+      fileSystem_(fileSystem),
+      gitService_(gitService),
       codeWidget_(tokenizers, theme) {}
+
+void CodeEditorView::openGitDiff(
+    const std::string& relativePath,
+    const std::filesystem::path& absolutePath,
+    core::git::GitFileState state) {
+    gitDiffRelPath_ = relativePath;
+    gitDiffAbsPath_ = absolutePath;
+    gitDiffState_ = state;
+    gitDiffOpen_ = true;
+    gitDiffDirty_ = true;
+    recomputeGitDiff();
+}
+
+void CodeEditorView::closeGitDiff() {
+    gitDiffOpen_ = false;
+    gitDiffDirty_ = false;
+}
+
+void CodeEditorView::invalidateGitDiff() {
+    if (gitDiffOpen_) {
+        gitDiffDirty_ = true;
+    }
+}
+
+void CodeEditorView::recomputeGitDiff() {
+    gitDiffDirty_ = false;
+    gitDiffAdded_ = 0;
+    gitDiffRemoved_ = 0;
+
+    std::string oldText;
+    if (gitService_ != nullptr && gitDiffState_ != core::git::GitFileState::Created) {
+        oldText = gitService_->fileContentAtHead(workspace_.rootPath(), gitDiffRelPath_).value_or("");
+    }
+    std::string newText;
+    if (gitDiffState_ != core::git::GitFileState::Deleted) {
+        const auto* active = editor_.activeDocument();
+        if (active != nullptr && active->path() == gitDiffAbsPath_) {
+            newText = active->content();
+        } else if (fileSystem_ != nullptr) {
+            newText = fileSystem_->readText(gitDiffAbsPath_).value_or("");
+        }
+    }
+
+    gitDiffDoc_ = core::diff::LineDiffEngine::compute(oldText, newText);
+    for (const auto& line : gitDiffDoc_.lines) {
+        if (line.kind == core::diff::DiffLineKind::Added) {
+            ++gitDiffAdded_;
+        } else if (line.kind == core::diff::DiffLineKind::Removed) {
+            ++gitDiffRemoved_;
+        }
+    }
+}
+
+void CodeEditorView::renderGitDiffViewer() {
+    if (gitDiffDirty_) {
+        recomputeGitDiff();
+    }
+    const auto& p = theme_.palette();
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
+    if (ImGui::BeginChild(
+            "##GitDiffTopBar",
+            ImVec2(0.0f, 30.0f),
+            ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 bPos = ImGui::GetWindowPos();
+        const float bw = ImGui::GetWindowWidth();
+        const ImVec4 accentCol =
+            gitDiffState_ == core::git::GitFileState::Deleted
+                ? p.gitDeleted
+                : (gitDiffState_ == core::git::GitFileState::Created ? p.gitCreated : p.gitModified);
+        draw->AddRectFilled(bPos, ImVec2(bPos.x + 3.0f, bPos.y + 30.0f), ImGui::GetColorU32(accentCol));
+        draw->AddLine(
+            ImVec2(bPos.x, bPos.y + 29.0f),
+            ImVec2(bPos.x + bw, bPos.y + 29.0f),
+            ImGui::GetColorU32(p.borderSubtle));
+
+        ImGui::SetCursorPos(ImVec2(12.0f, 6.0f));
+        ImGui::TextColored(p.textPrimary, "%s", gitDiffRelPath_.c_str());
+        ImGui::SameLine(0.0f, 10.0f);
+        ImGui::TextColored(p.textMuted, "(%s)", i18n_.translate("git.old_vs_new").c_str());
+        ImGui::SameLine(0.0f, 10.0f);
+        ImGui::TextColored(p.gitCreated, "+%zu", gitDiffAdded_);
+        ImGui::SameLine(0.0f, 6.0f);
+        ImGui::TextColored(p.gitDeleted, "-%zu", gitDiffRemoved_);
+
+        const std::string refreshLbl = i18n_.translate("git.refresh");
+        const std::string closeLbl = i18n_.translate("git.close_diff");
+        const float refreshW = ImGui::CalcTextSize(refreshLbl.c_str()).x + 18.0f;
+        const float closeW = ImGui::CalcTextSize(closeLbl.c_str()).x + 18.0f;
+        const float rightBtnsW = refreshW + closeW + 14.0f;
+        ImGui::SameLine();
+        ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX() + 8.0f, bw - rightBtnsW), 4.0f));
+        if (boxes_.boxButton(refreshLbl + "##GitDiffRef", ImVec2(refreshW, 22.0f))) {
+            recomputeGitDiff();
+        }
+        ImGui::SameLine(0.0f, 4.0f);
+        if (boxes_.boxButton(closeLbl + "##GitDiffClose", ImVec2(closeW, 22.0f), true)) {
+            closeGitDiff();
+            ImGui::EndChild();
+            ImGui::PopStyleColor();
+            return;
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    if (theme_.codeFont() != nullptr) {
+        ImGui::PushFont(theme_.codeFont());
+    }
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.boxBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+
+    if (ImGui::BeginChild(
+            "##GitDiffScroll",
+            ImGui::GetContentRegionAvail(),
+            ImGuiChildFlags_None,
+            ImGuiWindowFlags_HorizontalScrollbar)) {
+        const float charWidth = ImGui::CalcTextSize("M").x;
+        const float lineHeight = ImGui::GetTextLineHeight() + 4.0f;
+        const float gutterW = charWidth * 10.5f + 16.0f;
+        const float canvasW = std::max(ImGui::GetWindowWidth(), 400.0f);
+        const std::string langId = core::editor::Document::detectLanguageId(gitDiffAbsPath_);
+        const auto& tokenizer = tokenizers_.resolve(langId);
+
+        if (gitDiffDoc_.lines.empty()) {
+            ImGui::SetCursorPos(ImVec2(14.0f, 12.0f));
+            ImGui::TextColored(p.textMuted, "%s", i18n_.translate("git.no_diff_changes").c_str());
+        }
+
+        int lastHunk = -1;
+        for (std::size_t i = 0; i < gitDiffDoc_.lines.size(); ++i) {
+            const auto& line = gitDiffDoc_.lines[i];
+            if (line.hunkIndex >= 0 && line.hunkIndex != lastHunk) {
+                lastHunk = line.hunkIndex;
+                const ImVec2 hPos = ImGui::GetCursorScreenPos();
+                const float hBarH = 22.0f;
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                draw->AddRectFilled(hPos, ImVec2(hPos.x + canvasW, hPos.y + hBarH), ImGui::GetColorU32(p.headerBg));
+                draw->AddLine(ImVec2(hPos.x, hPos.y), ImVec2(hPos.x + canvasW, hPos.y), ImGui::GetColorU32(p.borderSubtle));
+                draw->AddLine(ImVec2(hPos.x, hPos.y + hBarH - 1.0f), ImVec2(hPos.x + canvasW, hPos.y + hBarH - 1.0f), ImGui::GetColorU32(p.borderSubtle));
+                const std::string hLbl = i18n_.translate("review.hunk") + " #" + std::to_string(line.hunkIndex + 1);
+                draw->AddText(ImVec2(hPos.x + 12.0f, hPos.y + 3.0f), ImGui::GetColorU32(p.textSecondary), hLbl.c_str());
+                ImGui::Dummy(ImVec2(canvasW, hBarH));
+            }
+
+            const ImVec2 rowPos = ImGui::GetCursorScreenPos();
+            const float rowW = std::max(canvasW, gutterW + static_cast<float>(line.text.size()) * charWidth + 48.0f);
+            const ImVec2 rowMax(rowPos.x + rowW, rowPos.y + lineHeight);
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+
+            if (line.kind == core::diff::DiffLineKind::Removed) {
+                draw->AddRectFilled(rowPos, rowMax, ImGui::GetColorU32(p.diffRemovedBg));
+            } else if (line.kind == core::diff::DiffLineKind::Added) {
+                draw->AddRectFilled(rowPos, rowMax, ImGui::GetColorU32(p.diffAddedBg));
+            }
+
+            draw->AddLine(
+                ImVec2(rowPos.x + gutterW, rowPos.y),
+                ImVec2(rowPos.x + gutterW, rowMax.y),
+                ImGui::GetColorU32(p.borderSubtle));
+
+            char numBuf[64];
+            const char marker = line.kind == core::diff::DiffLineKind::Removed
+                                    ? '-'
+                                    : (line.kind == core::diff::DiffLineKind::Added ? '+' : ' ');
+            if (line.oldLineNumber > 0 && line.newLineNumber > 0) {
+                std::snprintf(numBuf, sizeof(numBuf), "%4zu %4zu %c", line.oldLineNumber, line.newLineNumber, marker);
+            } else if (line.oldLineNumber > 0) {
+                std::snprintf(numBuf, sizeof(numBuf), "%4zu      %c", line.oldLineNumber, marker);
+            } else {
+                std::snprintf(numBuf, sizeof(numBuf), "     %4zu %c", line.newLineNumber, marker);
+            }
+
+            const ImVec4 numCol = line.kind == core::diff::DiffLineKind::Removed
+                                      ? p.gitDeleted
+                                      : (line.kind == core::diff::DiffLineKind::Added ? p.gitCreated : p.textMuted);
+            const float textY = rowPos.y + 2.0f;
+            draw->AddText(ImVec2(rowPos.x + 8.0f, textY), ImGui::GetColorU32(numCol), numBuf);
+
+            float textX = rowPos.x + gutterW + 10.0f;
+            const auto tokens = tokenizer.tokenizeLine(line.text);
+            if (tokens.empty() && !line.text.empty()) {
+                draw->AddText(ImVec2(textX, textY), ImGui::GetColorU32(p.textPrimary), line.text.c_str());
+            } else {
+                for (const auto& tok : tokens) {
+                    const std::string slice = line.text.substr(tok.start, tok.length);
+                    draw->AddText(ImVec2(textX, textY), ImGui::GetColorU32(colorForToken(tok.kind)), slice.c_str());
+                    textX += ImGui::CalcTextSize(slice.c_str()).x;
+                }
+            }
+            ImGui::Dummy(ImVec2(rowW, lineHeight));
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    if (theme_.codeFont() != nullptr) {
+        ImGui::PopFont();
+    }
+}
 
 void CodeEditorView::jumpToLine(std::size_t oneBasedLine) {
     codeWidget_.jumpToLine(oneBasedLine);
@@ -391,6 +598,7 @@ void CodeEditorView::render(const ImVec2& size) {
                     &closeRequested,
                     pendingAgent)) {
                 editor_.setActiveTab(i);
+                gitDiffOpen_ = false;
             }
             if (closeRequested) {
                 tabToClose = i;
@@ -406,6 +614,12 @@ void CodeEditorView::render(const ImVec2& size) {
     ImGui::EndChild();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+
+    if (gitDiffOpen_) {
+        renderGitDiffViewer();
+        boxes_.endBox();
+        return;
+    }
 
     const auto* activeDoc = editor_.activeDocument();
     if (activeDoc == nullptr) {
@@ -442,6 +656,23 @@ void CodeEditorView::render(const ImVec2& size) {
             ImGui::GetColorU32(p.borderSubtle));
         ImGui::SetCursorPos(ImVec2(12.0f, 3.0f));
         ImGui::TextColored(p.textMuted, "%s", breadcrumb.c_str());
+
+        if (gitService_ != nullptr && gitService_->summary().isRepo) {
+            const auto gitState = gitService_->fileState(activeDoc->path());
+            if (gitState != core::git::GitFileState::Unmodified) {
+                const std::string diffLbl = i18n_.translate("git.view_diff");
+                const float btnW = ImGui::CalcTextSize(diffLbl.c_str()).x + 16.0f;
+                ImGui::SameLine();
+                ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX() + 8.0f, bw - btnW - 6.0f), 1.0f));
+                if (boxes_.boxButton(diffLbl + "##BreadcrumbGitDiff", ImVec2(btnW, 19.0f), true)) {
+                    std::error_code ec;
+                    const auto rel = std::filesystem::relative(
+                        activeDoc->path(), gitService_->summary().repoRoot, ec);
+                    const std::string relStr = ec ? activeDoc->path().filename().string() : rel.generic_string();
+                    openGitDiff(relStr, activeDoc->path(), gitState);
+                }
+            }
+        }
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();

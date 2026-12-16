@@ -201,7 +201,11 @@
     "refresh": "Sync",
     "synced": "Sincronizado",
     "pushed": "Enviado",
-    "committed": "Commit creado"
+    "committed": "Commit creado",
+    "view_diff": "Ver Diff",
+    "close_diff": "Volver al Editor",
+    "old_vs_new": "Anterior vs Actual",
+    "no_diff_changes": "Sin diferencias de texto."
   },
   "theme": {
     "title": "Tema y Colores",

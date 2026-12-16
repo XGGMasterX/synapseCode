@@ -15,7 +15,8 @@ SourceControlView::SourceControlView(
     core::github::IGitHubService& githubService,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme,
-    std::function<void()> onFileOpened)
+    std::function<void()> onFileOpened,
+    std::function<void(const std::string&, const std::filesystem::path&, core::git::GitFileState)> onOpenGitDiff)
     : i18n_(i18n),
       fileSystem_(fileSystem),
       workspace_(workspace),
@@ -25,7 +26,134 @@ SourceControlView::SourceControlView(
       githubService_(githubService),
       boxes_(boxes),
       theme_(theme),
-      onFileOpened_(std::move(onFileOpened)) {}
+      onFileOpened_(std::move(onFileOpened)),
+      onOpenGitDiff_(std::move(onOpenGitDiff)) {}
+
+void SourceControlView::invalidateDiffCache() {
+    inlineDiffCache_.clear();
+}
+
+const SourceControlView::CachedInlineDiff& SourceControlView::inlineDiffFor(
+    const core::git::GitFileStatus& file,
+    const std::filesystem::path& root) {
+    auto it = inlineDiffCache_.find(file.relativePath);
+    if (it != inlineDiffCache_.end()) {
+        return it->second;
+    }
+
+    std::string oldText;
+    if (file.effectiveState != core::git::GitFileState::Created) {
+        oldText = gitService_.fileContentAtHead(root, file.relativePath).value_or("");
+    }
+    std::string newText;
+    if (file.effectiveState != core::git::GitFileState::Deleted) {
+        newText = fileSystem_.readText(file.absolutePath).value_or("");
+    }
+
+    CachedInlineDiff cached;
+    cached.diff = core::diff::LineDiffEngine::compute(oldText, newText);
+    for (const auto& line : cached.diff.lines) {
+        if (line.kind == core::diff::DiffLineKind::Added) {
+            ++cached.addedLines;
+        } else if (line.kind == core::diff::DiffLineKind::Removed) {
+            ++cached.removedLines;
+        }
+    }
+    return inlineDiffCache_.emplace(file.relativePath, std::move(cached)).first->second;
+}
+
+void SourceControlView::renderInlineDiffPreview(
+    const core::git::GitFileStatus& file,
+    const std::filesystem::path& root) {
+    const auto& p = theme_.palette();
+    const auto& cached = inlineDiffFor(file, root);
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.canvasBg);
+    ImGui::PushStyleColor(ImGuiCol_Border, p.borderSubtle);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
+
+    std::vector<std::size_t> visibleIndices;
+    const auto& lines = cached.diff.lines;
+    std::vector<bool> keep(lines.size(), false);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].kind != core::diff::DiffLineKind::Context) {
+            const std::size_t start = i > 1 ? i - 1 : 0;
+            const std::size_t end = std::min(lines.size() - 1, i + 1);
+            for (std::size_t k = start; k <= end; ++k) {
+                keep[k] = true;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (keep[i]) {
+            visibleIndices.push_back(i);
+            if (visibleIndices.size() >= 80) {
+                break;
+            }
+        }
+    }
+
+    const float lineH = ImGui::GetTextLineHeight() + 2.0f;
+    const float desiredH = std::clamp(28.0f + static_cast<float>(std::max<std::size_t>(visibleIndices.size(), 1)) * lineH, 54.0f, 210.0f);
+
+    if (ImGui::BeginChild(
+            ("##gdiff_inline_" + file.relativePath).c_str(),
+            ImVec2(0.0f, desiredH),
+            ImGuiChildFlags_Borders,
+            ImGuiWindowFlags_HorizontalScrollbar)) {
+        ImGui::TextColored(p.gitCreated, "+%zu", cached.addedLines);
+        ImGui::SameLine(0.0f, 6.0f);
+        ImGui::TextColored(p.gitDeleted, "-%zu", cached.removedLines);
+        if (onOpenGitDiff_) {
+            ImGui::SameLine(0.0f, 10.0f);
+            if (boxes_.boxButton(i18n_.translate("git.view_diff") + "##OpenFull_" + file.relativePath, ImVec2(0.0f, 19.0f))) {
+                onOpenGitDiff_(file.relativePath, file.absolutePath, file.effectiveState);
+            }
+        }
+        ImGui::Separator();
+
+        if (visibleIndices.empty()) {
+            ImGui::TextColored(p.textMuted, "%s", i18n_.translate("git.no_diff_changes").c_str());
+        } else {
+            if (theme_.codeFont() != nullptr) {
+                ImGui::PushFont(theme_.codeFont());
+            }
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const float boxW = std::max(ImGui::GetContentRegionAvail().x, 220.0f);
+            std::size_t prevIdx = visibleIndices.front();
+            for (std::size_t idx : visibleIndices) {
+                if (idx > prevIdx + 1) {
+                    ImGui::TextColored(p.textMuted, "  ...");
+                }
+                prevIdx = idx;
+                const auto& line = lines[idx];
+                const ImVec2 rowPos = ImGui::GetCursorScreenPos();
+                const ImVec2 rowMax(rowPos.x + boxW, rowPos.y + lineH);
+
+                if (line.kind == core::diff::DiffLineKind::Removed) {
+                    draw->AddRectFilled(rowPos, rowMax, ImGui::GetColorU32(p.diffRemovedBg));
+                } else if (line.kind == core::diff::DiffLineKind::Added) {
+                    draw->AddRectFilled(rowPos, rowMax, ImGui::GetColorU32(p.diffAddedBg));
+                }
+
+                const char prefix = line.kind == core::diff::DiffLineKind::Removed
+                                        ? '-'
+                                        : (line.kind == core::diff::DiffLineKind::Added ? '+' : ' ');
+                const ImVec4 textCol = line.kind == core::diff::DiffLineKind::Removed
+                                           ? p.gitDeleted
+                                           : (line.kind == core::diff::DiffLineKind::Added ? p.gitCreated : p.textMuted);
+                ImGui::TextColored(textCol, "%c %s", prefix, line.text.c_str());
+            }
+            if (theme_.codeFont() != nullptr) {
+                ImGui::PopFont();
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    ImGui::Spacing();
+}
 
 void SourceControlView::refreshAll() {
     const auto root = workspace_.rootPath();
@@ -33,6 +161,7 @@ void SourceControlView::refreshAll() {
         return;
     }
     gitService_.refresh(root);
+    invalidateDiffCache();
     branches_ = gitService_.listBranches(root);
     refreshGitHub();
 }
@@ -214,10 +343,24 @@ void SourceControlView::render(const ImVec2& size) {
                         }
 
                         const float availW = ImGui::GetContentRegionAvail().x;
-                        const float actionsW = 48.0f;
+                        const bool isExpanded = expandedDiffFiles_.contains(f.relativePath);
+                        if (boxes_.boxButton(
+                                std::string(isExpanded ? "v" : ">") + "##ExpDiff_" + std::to_string(i),
+                                ImVec2(20.0f, 22.0f),
+                                isExpanded)) {
+                            if (isExpanded) {
+                                expandedDiffFiles_.erase(f.relativePath);
+                            } else {
+                                expandedDiffFiles_.insert(f.relativePath);
+                                inlineDiffCache_.erase(f.relativePath);
+                            }
+                        }
+                        ImGui::SameLine(0.0f, 2.0f);
+
+                        const float actionsW = onOpenGitDiff_ ? 94.0f : 70.0f;
                         ImGui::BeginChild(
                             ("##grow_" + std::to_string(i)).c_str(),
-                            ImVec2(std::max(availW - actionsW, 80.0f), 23.0f),
+                            ImVec2(std::max(availW - actionsW, 70.0f), 23.0f),
                             ImGuiChildFlags_None,
                             ImGuiWindowFlags_NoScrollbar);
                         if (boxes_.boxListRow(
@@ -226,28 +369,47 @@ void SourceControlView::render(const ImVec2& size) {
                                 f.staged ? (codeTag + "*") : codeTag,
                                 false,
                                 col)) {
-                            if (f.effectiveState != core::git::GitFileState::Deleted &&
-                                editor_.openFile(f.absolutePath) && onFileOpened_) {
+                            if (f.effectiveState == core::git::GitFileState::Deleted) {
+                                if (onOpenGitDiff_) {
+                                    onOpenGitDiff_(f.relativePath, f.absolutePath, f.effectiveState);
+                                }
+                            } else if (editor_.openFile(f.absolutePath) && onFileOpened_) {
                                 onFileOpened_();
                             }
                         }
                         ImGui::EndChild();
 
+                        if (onOpenGitDiff_) {
+                            ImGui::SameLine(0.0f, 2.0f);
+                            if (boxes_.boxButton("D##OpenDiff_" + std::to_string(i), ImVec2(22.0f, 22.0f))) {
+                                onOpenGitDiff_(f.relativePath, f.absolutePath, f.effectiveState);
+                            }
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip("%s", i18n_.translate("git.view_diff").c_str());
+                            }
+                        }
                         ImGui::SameLine(0.0f, 2.0f);
                         if (f.staged) {
                             if (boxes_.boxButton("-##Unstg_" + std::to_string(i), ImVec2(22.0f, 22.0f))) {
                                 gitService_.unstageFile(root, f.relativePath);
+                                inlineDiffCache_.erase(f.relativePath);
                             }
                         } else {
                             if (boxes_.boxButton("+##Stg_" + std::to_string(i), ImVec2(22.0f, 22.0f))) {
                                 gitService_.stageFile(root, f.relativePath);
+                                inlineDiffCache_.erase(f.relativePath);
                             }
                         }
                         ImGui::SameLine(0.0f, 2.0f);
                         if (boxes_.boxButton("x##Disc_" + std::to_string(i), ImVec2(22.0f, 22.0f), false,
                                              f.effectiveState == core::git::GitFileState::Created && !f.staged)) {
                             gitService_.discardFile(root, f.relativePath);
+                            inlineDiffCache_.erase(f.relativePath);
                             editor_.reloadFile(f.absolutePath);
+                        }
+
+                        if (expandedDiffFiles_.contains(f.relativePath)) {
+                            renderInlineDiffPreview(f, root);
                         }
                     }
                 }

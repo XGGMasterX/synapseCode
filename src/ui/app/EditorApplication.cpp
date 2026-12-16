@@ -46,9 +46,13 @@
 #include "synapse/ui/widgets/FolderPickerModal.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <imgui.h>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
 
 namespace synapse::ui::app {
 
@@ -247,7 +251,11 @@ int EditorApplication::run() {
         syntaxRegistry,
         boxes,
         theme,
-        [&]() { gitService.refresh(workspaceService.rootPath()); });
+        [&]() {
+            gitService.refresh(workspaceService.rootPath());
+        },
+        &fileSystem,
+        &gitService);
     views::ExplorerView explorerView(
         i18n,
         fileSystem,
@@ -258,6 +266,7 @@ int EditorApplication::run() {
         boxes,
         theme,
         [&]() {
+            codeEditorView.closeGitDiff();
             if (state.breakpoint == layout::Breakpoint::Compact) {
                 state.compactTab = layout::CompactTab::Editor;
             }
@@ -275,6 +284,7 @@ int EditorApplication::run() {
         boxes,
         theme,
         [&](std::size_t line) {
+            codeEditorView.closeGitDiff();
             codeEditorView.jumpToLine(line);
             if (state.breakpoint == layout::Breakpoint::Compact) {
                 state.compactTab = layout::CompactTab::Editor;
@@ -291,9 +301,22 @@ int EditorApplication::run() {
         boxes,
         theme,
         [&]() {
+            codeEditorView.closeGitDiff();
             if (state.breakpoint == layout::Breakpoint::Compact) {
                 state.compactTab = layout::CompactTab::Editor;
             }
+        },
+        [&](const std::string& relPath, const std::filesystem::path& absPath, core::git::GitFileState st) {
+            state.showMainMenu = false;
+            codeEditorView.openGitDiff(relPath, absPath, st);
+            if (state.breakpoint == layout::Breakpoint::Compact) {
+                state.compactTab = layout::CompactTab::Editor;
+            }
+        });
+    eventBus.subscribe<core::events::GitStatusUpdatedEvent>(
+        [&](const core::events::GitStatusUpdatedEvent&) {
+            sourceControlView.invalidateDiffCache();
+            codeEditorView.invalidateGitDiff();
         });
     views::ProjectInspectorView projectView(i18n, fileSystem, workspaceService, buildService, boxes, theme, triggerBuild);
     views::AxAssistantView axView(
@@ -326,8 +349,49 @@ int EditorApplication::run() {
         theme,
         requestFolderPicker);
 
+    auto gitBgProcessRunner = core::process::createDefaultProcessRunner();
+    core::git::GitCliService gitBgWorker(*gitBgProcessRunner);
+    std::atomic<bool> gitRefreshRunning{false};
+    std::mutex gitPendingMutex;
+    std::optional<core::git::GitRepoSummary> gitPendingSummary;
+    std::thread gitRefreshThread;
+    double lastGitSyncTime = 0.0;
+
+    auto scheduleAsyncGitRefresh = [&](const std::filesystem::path& wsRoot) {
+        if (wsRoot.empty() || gitRefreshRunning.exchange(true)) {
+            return;
+        }
+        if (gitRefreshThread.joinable()) {
+            gitRefreshThread.join();
+        }
+        gitRefreshThread = std::thread([&, wsRoot]() {
+            auto computed = gitBgWorker.computeSummary(wsRoot);
+            {
+                std::lock_guard<std::mutex> lock(gitPendingMutex);
+                gitPendingSummary = std::move(computed);
+            }
+            gitRefreshRunning.store(false);
+        });
+    };
+
     windowHost.runLoop([&]() {
         mainDispatcher.drain();
+        {
+            std::optional<core::git::GitRepoSummary> readySummary;
+            {
+                std::lock_guard<std::mutex> lock(gitPendingMutex);
+                if (gitPendingSummary.has_value()) {
+                    readySummary = std::move(gitPendingSummary);
+                    gitPendingSummary.reset();
+                }
+            }
+            if (readySummary.has_value()) {
+                if (gitService.applySummary(std::move(*readySummary))) {
+                    explorerView.invalidateCache();
+                    editorService.reloadUnmodifiedOpenFiles();
+                }
+            }
+        }
         if (explorerView.consumeWatchListDirty()) {
             dirWatcher->syncWatchedDirectories(explorerView.watchedDirectories());
         }
@@ -338,8 +402,14 @@ int EditorApplication::run() {
             explorerView.invalidateCache();
             if (fsChanged) {
                 dirWatcher->syncWatchedDirectories(explorerView.watchedDirectories());
-                gitService.refresh(workspaceService.rootPath());
+                editorService.reloadUnmodifiedOpenFiles();
+                scheduleAsyncGitRefresh(workspaceService.rootPath());
+                lastGitSyncTime = now;
             }
+        }
+        if (!workspaceService.rootPath().empty() && (now - lastGitSyncTime) >= 2.5) {
+            lastGitSyncTime = now;
+            scheduleAsyncGitRefresh(workspaceService.rootPath());
         }
         const ImGuiIO& io = ImGui::GetIO();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
@@ -493,6 +563,9 @@ int EditorApplication::run() {
         ImGui::PopStyleVar(2);
     }, &theme);
 
+    if (gitRefreshThread.joinable()) {
+        gitRefreshThread.join();
+    }
     mainDispatcher.cancelAll();
     ipcServer->stop();
     return 0;

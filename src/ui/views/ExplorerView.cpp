@@ -102,8 +102,14 @@ std::vector<std::filesystem::path> ExplorerView::watchedDirectories() const {
     if (!browseRoot_.empty()) {
         dirs.push_back(browseRoot_);
     }
-    if (!workspace_.rootPath().empty() && workspace_.rootPath() != browseRoot_) {
-        dirs.push_back(workspace_.rootPath());
+    if (!workspace_.rootPath().empty()) {
+        if (workspace_.rootPath() != browseRoot_) {
+            dirs.push_back(workspace_.rootPath());
+        }
+        const auto gitDir = workspace_.rootPath() / ".git";
+        if (fileSystem_.isDirectory(gitDir)) {
+            dirs.push_back(gitDir);
+        }
     }
     for (const auto& dir : expandedDirs_) {
         dirs.emplace_back(dir);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "synapse/core/diff/AgentChangeReviewService.hpp"
+#include "synapse/core/diff/LineDiffEngine.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/filesystem/IFileSystem.hpp"
 #include "synapse/core/git/IGitService.hpp"
@@ -12,6 +13,8 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace synapse::ui::views {
@@ -28,13 +31,23 @@ public:
         core::github::IGitHubService& githubService,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme,
-        std::function<void()> onFileOpened = {});
+        std::function<void()> onFileOpened = {},
+        std::function<void(const std::string&, const std::filesystem::path&, core::git::GitFileState)> onOpenGitDiff = {});
 
     void refreshAll();
+    void invalidateDiffCache();
     void render(const ImVec2& size) override;
 
 private:
+    struct CachedInlineDiff {
+        core::diff::LineDiffDocument diff;
+        std::size_t addedLines{0};
+        std::size_t removedLines{0};
+    };
+
     void refreshGitHub();
+    const CachedInlineDiff& inlineDiffFor(const core::git::GitFileStatus& file, const std::filesystem::path& root);
+    void renderInlineDiffPreview(const core::git::GitFileStatus& file, const std::filesystem::path& root);
 
     core::i18n::ILocalizationService& i18n_;
     const core::filesystem::IFileSystem& fileSystem_;
@@ -46,6 +59,10 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
     std::function<void()> onFileOpened_;
+    std::function<void(const std::string&, const std::filesystem::path&, core::git::GitFileState)> onOpenGitDiff_;
+
+    std::unordered_set<std::string> expandedDiffFiles_;
+    std::unordered_map<std::string, CachedInlineDiff> inlineDiffCache_;
 
     bool githubOpen_{true};
     bool agentOpen_{true};

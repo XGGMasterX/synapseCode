@@ -201,7 +201,11 @@
     "refresh": "Sync",
     "synced": "Synced",
     "pushed": "Pushed",
-    "committed": "Committed"
+    "committed": "Committed",
+    "view_diff": "Git Diff",
+    "close_diff": "Back to Editor",
+    "old_vs_new": "HEAD vs Working Tree",
+    "no_diff_changes": "No textual differences."
   },
   "theme": {
     "title": "Theme & Colors",

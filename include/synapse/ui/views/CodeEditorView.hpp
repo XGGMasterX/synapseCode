@@ -1,7 +1,10 @@
 #pragma once
 
 #include "synapse/core/diff/AgentChangeReviewService.hpp"
+#include "synapse/core/diff/LineDiffEngine.hpp"
 #include "synapse/core/editor/EditorService.hpp"
+#include "synapse/core/filesystem/IFileSystem.hpp"
+#include "synapse/core/git/IGitService.hpp"
 #include "synapse/core/i18n/ILocalizationService.hpp"
 #include "synapse/core/project/WorkspaceService.hpp"
 #include "synapse/core/syntax/SyntaxTokenizer.hpp"
@@ -25,10 +28,18 @@ public:
         const core::syntax::SyntaxTokenizerRegistry& tokenizers,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme,
-        std::function<void()> onFileModified = {});
+        std::function<void()> onFileModified = {},
+        const core::filesystem::IFileSystem* fileSystem = nullptr,
+        const core::git::IGitService* gitService = nullptr);
 
     void render(const ImVec2& size) override;
     void jumpToLine(std::size_t oneBasedLine);
+    void openGitDiff(
+        const std::string& relativePath,
+        const std::filesystem::path& absolutePath,
+        core::git::GitFileState state);
+    void closeGitDiff();
+    void invalidateGitDiff();
 
     core::editor::CursorPosition cursorPosition() const noexcept;
 
@@ -36,6 +47,8 @@ private:
     void renderInlineAgentReview(
         const core::editor::Document& doc,
         const core::diff::PendingFileReview& review);
+    void recomputeGitDiff();
+    void renderGitDiffViewer();
 
     ImVec4 colorForToken(core::syntax::TokenKind kind) const;
 
@@ -47,10 +60,21 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
     std::function<void()> onFileModified_;
+    const core::filesystem::IFileSystem* fileSystem_{nullptr};
+    const core::git::IGitService* gitService_{nullptr};
     widgets::CodeEditorWidget codeWidget_;
 
     std::string syncedPath_;
     std::string syncedContent_;
+
+    bool gitDiffOpen_{false};
+    bool gitDiffDirty_{false};
+    std::string gitDiffRelPath_;
+    std::filesystem::path gitDiffAbsPath_;
+    core::git::GitFileState gitDiffState_{core::git::GitFileState::Unmodified};
+    core::diff::LineDiffDocument gitDiffDoc_;
+    std::size_t gitDiffAdded_{0};
+    std::size_t gitDiffRemoved_{0};
 };
 
 }

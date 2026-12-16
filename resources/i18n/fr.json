@@ -201,7 +201,11 @@
     "refresh": "Sync",
     "synced": "Synchronise",
     "pushed": "Pousse",
-    "committed": "Commit cree"
+    "committed": "Commit cree",
+    "view_diff": "Voir Diff",
+    "close_diff": "Retour Editeur",
+    "old_vs_new": "Ancien vs Actuel",
+    "no_diff_changes": "Aucune difference textuelle."
   },
   "theme": {
     "title": "Theme et Couleurs",
