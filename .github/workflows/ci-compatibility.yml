@@ -1,0 +1,101 @@
+name: Compatibility CI (Linux & Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (Ubuntu + GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            pkg-config \
+            libglfw3-dev \
+            libgl1-mesa-dev \
+            dpkg-dev
+
+      - name: Configure and build (Release)
+        run: |
+          cmake -S . -B cmake-build-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSYNAPSE_BUILD_TESTS=OFF
+          cmake --build cmake-build-release --parallel 4
+
+      - name: Run CLI compatibility checks
+        run: |
+          ./cmake-build-release/synapse-cli inspect . --offline
+          ./cmake-build-release/synapse-cli targets . --executables --offline
+          ./cmake-build-release/synapse-cli plan build . --offline
+          ./cmake-build-release/synapse-cli tree . --depth 2 --offline
+          ./cmake-build-release/synapse-cli ax manifest --offline > /dev/null
+
+      - name: Verify Linux installer packaging
+        run: |
+          SYNAPSE_BUILD_JOBS=4 ./scripts/build-installers.sh 0.0.0-ci cmake-build-release out/ci-linux
+          ls -la out/ci-linux
+          for deb in out/ci-linux/*.deb; do
+            dpkg-deb --info "$deb"
+          done
+
+  windows:
+    name: Windows (MSVC x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure and build (Release)
+        shell: pwsh
+        run: |
+          cmake -S . -B cmake-build-release -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DSYNAPSE_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build cmake-build-release --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run CLI compatibility checks
+        shell: pwsh
+        run: |
+          .\cmake-build-release\synapse-cli.exe inspect . --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\cmake-build-release\synapse-cli.exe targets . --executables --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\cmake-build-release\synapse-cli.exe plan build . --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\cmake-build-release\synapse-cli.exe tree . --depth 2 --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\cmake-build-release\synapse-cli.exe ax manifest --offline | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Windows installer packaging
+        shell: pwsh
+        run: |
+          .\scripts\build-installers.ps1 -Version 0.0.0-ci -BuildDir cmake-build-release -OutDir out\ci-windows -Jobs 4
+          Get-ChildItem out\ci-windows
+          if (-not (Test-Path "out\ci-windows\SynapseCode-0.0.0-ci-win64-setup.exe")) {
+            throw "Expected NSIS setup installer was not produced"
+          }
+          if (-not (Test-Path "out\ci-windows\SynapseCode-0.0.0-ci-win64-portable.zip")) {
+            throw "Expected portable ZIP archive was not produced"
+          }

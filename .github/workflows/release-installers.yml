@@ -1,0 +1,218 @@
+name: Release & Installer Updater
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.0.02 or v0.0.02)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark GitHub Release as pre-release"
+        required: false
+        default: false
+        type: boolean
+      release_notes:
+        description: "Optional extra release notes"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and ensure tag exists
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            RAW_VER="${INPUT_VERSION#v}"
+            TAG="v${RAW_VER}"
+            PRERELEASE="${INPUT_PRERELEASE}"
+            if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "${TAG}" -m "Release ${TAG}"
+              git push origin "${TAG}"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+            RAW_VER="${TAG#v}"
+            if [[ "${RAW_VER}" == *-* || "${RAW_VER}" == 0.0.* ]]; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
+          fi
+
+          echo "version=${RAW_VER}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
+
+  build-linux:
+    name: Build Linux installers
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            pkg-config \
+            libglfw3-dev \
+            libgl1-mesa-dev \
+            dpkg-dev
+
+      - name: Build Linux installers (.deb, .sh, portable .tar.gz)
+        run: |
+          SYNAPSE_BUILD_JOBS=4 ./scripts/build-installers.sh "${{ needs.prepare.outputs.version }}"
+
+      - name: Verify portable installer installation and CLI
+        run: |
+          mkdir -p /tmp/synapse-verify-extract /tmp/synapse-verify-prefix
+          tar -xzf out/installers/SynapseCode-*-linux-*-portable.tar.gz -C /tmp/synapse-verify-extract
+          BUNDLE_DIR="$(find /tmp/synapse-verify-extract -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+          "${BUNDLE_DIR}/install.sh" --prefix /tmp/synapse-verify-prefix
+          /tmp/synapse-verify-prefix/bin/synapse-cli inspect . --offline
+          "${BUNDLE_DIR}/uninstall.sh" --prefix /tmp/synapse-verify-prefix
+
+      - name: Upload Linux installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: out/installers/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows installers
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Setup MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build Windows installers (NSIS setup .exe and portable .zip)
+        shell: pwsh
+        run: |
+          .\scripts\build-installers.ps1 -Version "${{ needs.prepare.outputs.version }}" -Jobs 4
+
+      - name: Smoke-test Windows CLI binary
+        shell: pwsh
+        run: |
+          .\cmake-build-release\synapse-cli.exe inspect . --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: out\installers\*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish or update GitHub Release
+    needs: [prepare, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Download Linux installers
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-installers
+          path: release-assets
+
+      - name: Download Windows installers
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: release-assets
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release with installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          EXTRA_NOTES: ${{ inputs.release_notes }}
+        run: |
+          cat > release-notes.md <<EOF
+          ## SynapseCode ${TAG}
+
+          Instaladores completos para **Windows (x64)** y **Linux (x86_64)** compilados en modo Release.
+
+          ### Instaladores incluidos
+          - **Windows**:
+            - \`SynapseCode-${VERSION}-win64-setup.exe\`: instalador gráfico NSIS (accesos directos, desinstalador y registro en \`PATH\`).
+            - \`SynapseCode-${VERSION}-win64-portable.zip\`: paquete portátil sin instalación.
+          - **Linux**:
+            - \`*.deb\`: paquete nativo para Debian/Ubuntu (\`sudo apt install ./<paquete>.deb\`).
+            - \`SynapseCode-${VERSION}-linux-*.sh\`: instalador autoextraíble CPack.
+            - \`SynapseCode-${VERSION}-linux-*-portable.tar.gz\`: paquete universal con scripts \`install.sh\` y \`uninstall.sh\` (\`--user\` / \`--system\`).
+          - **Verificación**:
+            - \`SHA256SUMS.txt\`: sumas SHA-256 de todos los artefactos.
+          EOF
+
+          if [[ -n "${EXTRA_NOTES}" ]]; then
+            printf "\n### Notas adicionales\n%s\n" "${EXTRA_NOTES}" >> release-notes.md
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+            gh release edit "${TAG}" \
+              --title "SynapseCode ${TAG}" \
+              --notes-file release-notes.md \
+              --prerelease="${PRERELEASE}"
+          else
+            ARGS=(
+              release create "${TAG}" release-assets/*
+              --title "SynapseCode ${TAG}"
+              --notes-file release-notes.md
+              --generate-notes
+            )
+            if [[ "${PRERELEASE}" == "true" ]]; then
+              ARGS+=(--prerelease)
+            fi
+            gh "${ARGS[@]}"
+          fi
