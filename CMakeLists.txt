@@ -12,12 +12,28 @@ option(SYNAPSE_BUILD_TESTS "Build the automated test suite" ON)
 
 include(cmake/Dependencies.cmake)
 
+set(SYNAPSE_CORE_PLATFORM_SOURCES
+    src/core/platform/PlatformUtils.cpp
+)
+if(WIN32)
+    list(APPEND SYNAPSE_CORE_PLATFORM_SOURCES
+        src/core/filesystem/Win32DirectoryWatcher.cpp
+        src/core/process/Win32ProcessRunner.cpp
+        src/core/ipc/Win32NamedPipeIpc.cpp
+    )
+else()
+    list(APPEND SYNAPSE_CORE_PLATFORM_SOURCES
+        src/core/filesystem/InotifyDirectoryWatcher.cpp
+        src/core/process/PosixProcessRunner.cpp
+        src/core/ipc/UnixSocketIpc.cpp
+    )
+endif()
+
 add_library(synapse_core STATIC
+    ${SYNAPSE_CORE_PLATFORM_SOURCES}
     src/core/events/EventBus.cpp
     src/core/filesystem/LocalFileSystem.cpp
-    src/core/filesystem/InotifyDirectoryWatcher.cpp
     src/core/i18n/JsonLocalizationService.cpp
-    src/core/process/PosixProcessRunner.cpp
     src/core/diff/LineDiffEngine.cpp
     src/core/diff/AgentChangeReviewService.cpp
     src/core/git/GitCliService.cpp
@@ -26,7 +42,6 @@ add_library(synapse_core STATIC
     src/core/build/BuildRunners.cpp
     src/core/build/AsyncBuildService.cpp
     src/core/ipc/MainThreadDispatcher.cpp
-    src/core/ipc/UnixSocketIpc.cpp
     src/core/theme/JsonThemeService.cpp
     src/core/plugins/PluginManager.cpp
     src/core/editor/Document.cpp
@@ -51,10 +66,22 @@ target_include_directories(synapse_core PUBLIC
 
 target_link_libraries(synapse_core PUBLIC
     nlohmann_json::nlohmann_json
-    ${CMAKE_DL_LIBS}
 )
+if(NOT WIN32)
+    target_link_libraries(synapse_core PUBLIC ${CMAKE_DL_LIBS})
+endif()
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+if(WIN32)
+    target_compile_definitions(synapse_core PUBLIC
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+        _CRT_SECURE_NO_WARNINGS
+    )
+endif()
+
+if(MSVC)
+    target_compile_options(synapse_core PRIVATE /W4 /utf-8)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(synapse_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
@@ -70,7 +97,9 @@ target_link_libraries(synapse_cli_lib PUBLIC
     synapse_core
 )
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+if(MSVC)
+    target_compile_options(synapse_cli_lib PRIVATE /W4 /utf-8)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(synapse_cli_lib PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
@@ -79,7 +108,9 @@ if(SYNAPSE_BUILD_CLI)
         src/cli/main.cpp
     )
     target_link_libraries(synapse-cli PRIVATE synapse_cli_lib)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    if(MSVC)
+        target_compile_options(synapse-cli PRIVATE /W4 /utf-8)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(synapse-cli PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endif()
@@ -116,7 +147,13 @@ if(SYNAPSE_BUILD_GUI)
         imgui_backend
     )
 
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    if(MSVC)
+        target_compile_options(synapsecode PRIVATE /W4 /utf-8)
+        set_target_properties(synapsecode PROPERTIES
+            WIN32_EXECUTABLE TRUE
+            LINK_FLAGS "/ENTRY:mainCRTStartup"
+        )
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(synapsecode PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endif()

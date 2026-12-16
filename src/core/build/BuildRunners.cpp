@@ -1,8 +1,8 @@
 #include "synapse/core/build/BuildRunners.hpp"
+#include "synapse/core/platform/PlatformUtils.hpp"
 
 #include <algorithm>
 #include <sstream>
-#include <unistd.h>
 
 namespace synapse::core::build {
 
@@ -76,7 +76,10 @@ std::filesystem::path findExecutableRecursive(
             continue;
         }
         std::error_code stEc;
-        if (it->is_regular_file(stEc) && name == targetName && ::access(it->path().c_str(), X_OK) == 0) {
+        const std::string suffixedName = targetName + platform::executableSuffix();
+        if (it->is_regular_file(stEc) &&
+            (name == targetName || name == suffixedName) &&
+            platform::isExecutableFile(it->path())) {
             return it->path();
         }
         if (it->is_directory(stEc)) {
@@ -196,10 +199,15 @@ CommandPlan CMakeBuildRunner::plan(
                     p.error = "No executable target or executableName configured";
                     return p;
                 }
+                const std::string exeSuffixed = exeName + platform::executableSuffix();
                 const std::filesystem::path candidates[] = {
+                    buildDirPath / exeSuffixed,
                     buildDirPath / exeName,
+                    buildDirPath / "bin" / exeSuffixed,
                     buildDirPath / "bin" / exeName,
+                    buildDirPath / config.buildType / exeSuffixed,
                     buildDirPath / config.buildType / exeName,
+                    buildDirPath / "bin" / config.buildType / exeSuffixed,
                     buildDirPath / "bin" / config.buildType / exeName,
                 };
                 for (const auto& c : candidates) {
@@ -253,7 +261,7 @@ CommandPlan GradleBuildRunner::plan(
 
     std::string gradleBin = toolchain.buildToolExecutable;
     if (gradleBin.empty()) {
-        const auto wrapper = projectRoot / "gradlew";
+        const auto wrapper = projectRoot / platform::gradleWrapperName();
         gradleBin = fileSystem_.isRegularFile(wrapper) ? wrapper.string() : "gradle";
     }
 

@@ -1,10 +1,10 @@
 #include "synapse/core/build/ToolchainDetectors.hpp"
+#include "synapse/core/platform/PlatformUtils.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 #include <sstream>
-#include <unistd.h>
 
 namespace synapse::core::build {
 
@@ -16,25 +16,6 @@ void appendUnique(std::vector<std::string>& vec, const std::string& val) {
     }
 }
 
-std::string findExecutableInPath(const std::string& name) {
-    const char* pathEnv = std::getenv("PATH");
-    if (pathEnv == nullptr) {
-        return {};
-    }
-    std::istringstream ss(pathEnv);
-    std::string dir;
-    while (std::getline(ss, dir, ':')) {
-        if (dir.empty()) {
-            continue;
-        }
-        const std::filesystem::path candidate = std::filesystem::path(dir) / name;
-        if (::access(candidate.c_str(), X_OK) == 0) {
-            return candidate.string();
-        }
-    }
-    return {};
-}
-
 std::vector<std::string> discoverHostJdks() {
     std::vector<std::string> jdks;
     if (const char* javaHome = std::getenv("JAVA_HOME"); javaHome != nullptr && javaHome[0] != '\0') {
@@ -44,10 +25,20 @@ std::vector<std::string> discoverHostJdks() {
         }
     }
 
-    std::vector<std::filesystem::path> scanRoots = {"/usr/lib/jvm"};
-    if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
-        scanRoots.push_back(std::filesystem::path(home) / ".sdkman" / "candidates" / "java");
-        scanRoots.push_back(std::filesystem::path(home) / ".jdks");
+    std::vector<std::filesystem::path> scanRoots;
+#ifdef _WIN32
+    scanRoots.emplace_back("C:/Program Files/Java");
+    scanRoots.emplace_back("C:/Program Files/Eclipse Adoptium");
+    scanRoots.emplace_back("C:/Program Files/Microsoft");
+    scanRoots.emplace_back("C:/Program Files/Zulu");
+    const std::string javaExe = "java.exe";
+#else
+    scanRoots.emplace_back("/usr/lib/jvm");
+    const std::string javaExe = "java";
+#endif
+    if (const auto home = platform::homeDirectory(); !home.empty()) {
+        scanRoots.push_back(home / ".sdkman" / "candidates" / "java");
+        scanRoots.push_back(home / ".jdks");
     }
 
     for (const auto& root : scanRoots) {
@@ -61,7 +52,7 @@ std::vector<std::string> discoverHostJdks() {
             }
             std::error_code stEc;
             if (entry.is_directory(stEc) &&
-                std::filesystem::is_regular_file(entry.path() / "bin" / "java", stEc)) {
+                std::filesystem::is_regular_file(entry.path() / "bin" / javaExe, stEc)) {
                 appendUnique(jdks, entry.path().string());
             }
         }
@@ -153,23 +144,34 @@ ToolchainInfo CMakeToolchainDetector::detect(
     const project::WorkspaceConfig& config) const {
     ToolchainInfo info;
     info.buildSystem = project::BuildSystem::CMake;
-    info.buildToolExecutable = findExecutableInPath("cmake");
+    info.buildToolExecutable = platform::findExecutableInPath("cmake");
     if (info.buildToolExecutable.empty()) {
         info.buildToolExecutable = "cmake";
     }
 
-    for (const char* comp : {"g++", "clang++", "c++"}) {
-        const std::string found = findExecutableInPath(comp);
+#ifdef _WIN32
+    const char* compilerCandidates[] = {"cl", "clang++", "g++"};
+#else
+    const char* compilerCandidates[] = {"g++", "clang++", "c++"};
+#endif
+    for (const char* comp : compilerCandidates) {
+        const std::string found = platform::findExecutableInPath(comp);
         if (!found.empty()) {
             appendUnique(info.availableCompilers, found);
         }
     }
-    if (!findExecutableInPath("ninja").empty()) {
+    if (!platform::findExecutableInPath("ninja").empty()) {
         appendUnique(info.availableGenerators, "Ninja");
     }
-    if (!findExecutableInPath("make").empty()) {
+#ifdef _WIN32
+    if (!platform::findExecutableInPath("mingw32-make").empty()) {
+        appendUnique(info.availableGenerators, "MinGW Makefiles");
+    }
+#else
+    if (!platform::findExecutableInPath("make").empty()) {
         appendUnique(info.availableGenerators, "Unix Makefiles");
     }
+#endif
 
     for (const char* presetsFile : {"CMakeUserPresets.json", "CMakePresets.json"}) {
         const auto presetsPath = workspaceRoot / presetsFile;
@@ -225,12 +227,12 @@ ToolchainInfo GradleToolchainDetector::detect(
     ToolchainInfo info;
     info.buildSystem = project::BuildSystem::Gradle;
 
-    const auto wrapper = workspaceRoot / "gradlew";
+    const auto wrapper = workspaceRoot / platform::gradleWrapperName();
     if (fileSystem_.isRegularFile(wrapper)) {
         info.buildToolExecutable = wrapper.string();
         info.source = "gradlew";
     } else {
-        const std::string sysGradle = findExecutableInPath("gradle");
+        const std::string sysGradle = platform::findExecutableInPath("gradle");
         info.buildToolExecutable = sysGradle.empty() ? "gradle" : sysGradle;
         info.source = "PATH";
     }

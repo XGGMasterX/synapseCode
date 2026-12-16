@@ -1,10 +1,59 @@
 #include "synapse/core/plugins/PluginManager.hpp"
+#include "synapse/core/platform/PlatformUtils.hpp"
 
 #include <algorithm>
 #include <cstdlib>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 
 namespace synapse::core::plugins {
+
+namespace {
+
+void* openDynamicLibrary(const std::filesystem::path& path, std::string* outError) {
+#ifdef _WIN32
+    HMODULE mod = ::LoadLibraryW(path.c_str());
+    if (mod == nullptr && outError != nullptr) {
+        *outError = "LoadLibraryW failed with code " + std::to_string(::GetLastError());
+    }
+    return reinterpret_cast<void*>(mod);
+#else
+    void* handle = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr && outError != nullptr) {
+        const char* err = ::dlerror();
+        *outError = err != nullptr ? err : "dlopen failed";
+    }
+    return handle;
+#endif
+}
+
+void* resolveDynamicSymbol(void* handle, const char* symbol) {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(::GetProcAddress(reinterpret_cast<HMODULE>(handle), symbol));
+#else
+    return ::dlsym(handle, symbol);
+#endif
+}
+
+void closeDynamicLibrary(void* handle) {
+    if (handle == nullptr) {
+        return;
+    }
+#ifdef _WIN32
+    ::FreeLibrary(reinterpret_cast<HMODULE>(handle));
+#else
+    ::dlclose(handle);
+#endif
+}
+
+}
 
 struct PluginManager::LoadedModule {
     void* handle{nullptr};
@@ -17,7 +66,7 @@ struct PluginManager::LoadedModule {
             shutdownFn();
         }
         if (handle != nullptr) {
-            ::dlclose(handle);
+            closeDynamicLibrary(handle);
         }
     }
 };
@@ -75,9 +124,14 @@ std::vector<std::filesystem::path> PluginManager::defaultSearchDirectories(const
         dirs.push_back(workspaceRoot / ".synapsecode" / "plugins");
         dirs.push_back(workspaceRoot / ".local" / "plugins");
     }
-    if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
-        dirs.push_back(std::filesystem::path(home) / ".config" / "synapsecode" / "plugins");
+    if (const auto home = platform::homeDirectory(); !home.empty()) {
+        dirs.push_back(home / ".config" / "synapsecode" / "plugins");
     }
+#ifdef _WIN32
+    if (const char* appData = std::getenv("APPDATA"); appData != nullptr && appData[0] != '\0') {
+        dirs.push_back(std::filesystem::path(appData) / "SynapseCode" / "plugins");
+    }
+#endif
     return dirs;
 }
 
@@ -138,26 +192,22 @@ void PluginManager::hostLogMessage(void* handle, const char* message) {
 }
 
 bool PluginManager::loadLibrary(const std::filesystem::path& libraryPath, std::string* outError) {
-    void* handle = ::dlopen(libraryPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+    void* handle = openDynamicLibrary(libraryPath, outError);
     if (handle == nullptr) {
-        if (outError != nullptr) {
-            const char* err = ::dlerror();
-            *outError = err != nullptr ? err : "dlopen failed";
-        }
         return false;
     }
 
-    auto abiFn = reinterpret_cast<SynapsePluginAbiVersionFn>(::dlsym(handle, "synapse_plugin_abi_version"));
-    auto descFn = reinterpret_cast<SynapsePluginDescribeFn>(::dlsym(handle, "synapse_plugin_describe"));
-    auto initFn = reinterpret_cast<SynapsePluginInitFn>(::dlsym(handle, "synapse_plugin_init"));
-    auto countFn = reinterpret_cast<SynapsePluginCommandCountFn>(::dlsym(handle, "synapse_plugin_command_count"));
-    auto cmdAtFn = reinterpret_cast<SynapsePluginCommandAtFn>(::dlsym(handle, "synapse_plugin_command_at"));
-    auto execFn = reinterpret_cast<SynapsePluginExecuteFn>(::dlsym(handle, "synapse_plugin_execute"));
-    auto shutdownFn = reinterpret_cast<SynapsePluginShutdownFn>(::dlsym(handle, "synapse_plugin_shutdown"));
+    auto abiFn = reinterpret_cast<SynapsePluginAbiVersionFn>(resolveDynamicSymbol(handle, "synapse_plugin_abi_version"));
+    auto descFn = reinterpret_cast<SynapsePluginDescribeFn>(resolveDynamicSymbol(handle, "synapse_plugin_describe"));
+    auto initFn = reinterpret_cast<SynapsePluginInitFn>(resolveDynamicSymbol(handle, "synapse_plugin_init"));
+    auto countFn = reinterpret_cast<SynapsePluginCommandCountFn>(resolveDynamicSymbol(handle, "synapse_plugin_command_count"));
+    auto cmdAtFn = reinterpret_cast<SynapsePluginCommandAtFn>(resolveDynamicSymbol(handle, "synapse_plugin_command_at"));
+    auto execFn = reinterpret_cast<SynapsePluginExecuteFn>(resolveDynamicSymbol(handle, "synapse_plugin_execute"));
+    auto shutdownFn = reinterpret_cast<SynapsePluginShutdownFn>(resolveDynamicSymbol(handle, "synapse_plugin_shutdown"));
 
     if (abiFn == nullptr || descFn == nullptr || initFn == nullptr ||
         countFn == nullptr || cmdAtFn == nullptr || execFn == nullptr || shutdownFn == nullptr) {
-        ::dlclose(handle);
+        closeDynamicLibrary(handle);
         if (outError != nullptr) {
             *outError = "Missing required plugin ABI symbols";
         }
@@ -165,7 +215,7 @@ bool PluginManager::loadLibrary(const std::filesystem::path& libraryPath, std::s
     }
 
     if (abiFn() != SYNAPSE_PLUGIN_ABI_VERSION) {
-        ::dlclose(handle);
+        closeDynamicLibrary(handle);
         if (outError != nullptr) {
             *outError = "Incompatible plugin ABI version";
         }
@@ -174,7 +224,7 @@ bool PluginManager::loadLibrary(const std::filesystem::path& libraryPath, std::s
 
     const SynapsePluginDescriptor* desc = descFn();
     if (desc == nullptr || desc->abiVersion != SYNAPSE_PLUGIN_ABI_VERSION || desc->id == nullptr) {
-        ::dlclose(handle);
+        closeDynamicLibrary(handle);
         if (outError != nullptr) {
             *outError = "Invalid plugin descriptor";
         }
@@ -184,7 +234,7 @@ bool PluginManager::loadLibrary(const std::filesystem::path& libraryPath, std::s
     const std::string pluginId = desc->id;
     for (const auto& existing : modules_) {
         if (existing->info.id == pluginId) {
-            ::dlclose(handle);
+            closeDynamicLibrary(handle);
             return false;
         }
     }
@@ -196,7 +246,7 @@ bool PluginManager::loadLibrary(const std::filesystem::path& libraryPath, std::s
         &PluginManager::hostLogMessage,
     };
     if (!initFn(&host)) {
-        ::dlclose(handle);
+        closeDynamicLibrary(handle);
         if (outError != nullptr) {
             *outError = "Plugin initialization failed";
         }
@@ -251,7 +301,7 @@ std::size_t PluginManager::discoverAndLoad(const std::vector<std::filesystem::pa
                 it.disable_recursion_pending();
                 continue;
             }
-            if (it->is_regular_file(ec) && it->path().extension() == ".so") {
+            if (it->is_regular_file(ec) && it->path().extension() == platform::sharedLibraryExtension()) {
                 if (loadLibrary(it->path())) {
                     ++loadedCount;
                 }

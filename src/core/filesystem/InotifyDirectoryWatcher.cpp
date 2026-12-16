@@ -8,6 +8,10 @@
 
 namespace synapse::core::filesystem {
 
+std::unique_ptr<IDirectoryWatcher> createDefaultDirectoryWatcher() {
+    return std::make_unique<InotifyDirectoryWatcher>();
+}
+
 InotifyDirectoryWatcher::InotifyDirectoryWatcher() {
     fd_ = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 }

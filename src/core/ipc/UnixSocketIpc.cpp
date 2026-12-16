@@ -1,4 +1,5 @@
 #include "synapse/core/ipc/UnixSocketIpc.hpp"
+#include "synapse/core/ipc/LocalIpcFactory.hpp"
 
 #include <array>
 #include <cerrno>
@@ -69,6 +70,18 @@ std::optional<std::string> readLine(int fd, int timeoutMs) {
     }
 }
 
+}
+
+std::unique_ptr<IIpcServer> createDefaultIpcServer() {
+    return std::make_unique<UnixSocketIpcServer>();
+}
+
+std::unique_ptr<IIpcClient> createDefaultIpcClient() {
+    return std::make_unique<UnixSocketIpcClient>();
+}
+
+std::filesystem::path defaultIpcEndpoint(const std::filesystem::path& workspaceRoot) {
+    return UnixSocketIpcServer::defaultSocketPath(workspaceRoot);
 }
 
 std::filesystem::path UnixSocketIpcServer::defaultSocketPath(const std::filesystem::path& workspaceRoot) {

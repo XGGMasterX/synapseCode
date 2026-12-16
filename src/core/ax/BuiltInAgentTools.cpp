@@ -1,11 +1,11 @@
 #include "synapse/core/ax/BuiltInAgentTools.hpp"
 #include "synapse/core/editor/Document.hpp"
+#include "synapse/core/platform/PlatformUtils.hpp"
 #include "synapse/core/project/ProjectScaffolderService.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <sstream>
-#include <unistd.h>
 
 namespace synapse::core::ax {
 
@@ -997,9 +997,10 @@ public:
                     }
                     continue;
                 }
-                if (it->is_regular_file(ec) && ::access(it->path().c_str(), X_OK) == 0) {
+                if (it->is_regular_file(ec) && platform::isExecutableFile(it->path())) {
                     const auto ext = it->path().extension().string();
-                    if (ext == ".so" || ext == ".a" || ext == ".cmake" || ext == ".sh" || ext == ".py") {
+                    if (ext == ".so" || ext == ".dll" || ext == ".a" || ext == ".lib" ||
+                        ext == ".cmake" || ext == ".sh" || ext == ".py") {
                         continue;
                     }
                     std::error_code relEc;

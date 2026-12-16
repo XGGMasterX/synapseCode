@@ -143,18 +143,29 @@ void ThemeEngine::loadFonts(float uiFontSize, float codeFontSize) {
     io.Fonts->Clear();
 
     const auto uiFontPath = findFirstExistingFont({
+#ifdef _WIN32
+        "C:/Windows/Fonts/segoeui.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+#else
         "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
         "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+#endif
     });
 
     const auto codeFontPath = findFirstExistingFont({
+#ifdef _WIN32
+        "C:/Windows/Fonts/CascadiaMono.ttf",
+        "C:/Windows/Fonts/consola.ttf",
+        "C:/Windows/Fonts/lucon.ttf",
+#else
         "/usr/share/fonts/truetype/firacode/FiraCode-Regular.ttf",
         "/usr/share/fonts/opentype/firacode/FiraCode-Regular.otf",
         "/usr/share/fonts/truetype/hack/Hack-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+#endif
     });
 
     if (!uiFontPath.empty()) {

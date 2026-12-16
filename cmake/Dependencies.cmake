@@ -20,8 +20,35 @@ set(JSON_BuildTests OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(nlohmann_json imgui)
 
 find_package(OpenGL REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(GLFW3 REQUIRED IMPORTED_TARGET glfw3)
+
+set(SYNAPSE_GLFW_TARGET "")
+find_package(glfw3 CONFIG QUIET)
+if(TARGET glfw)
+    set(SYNAPSE_GLFW_TARGET glfw)
+else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(GLFW3 QUIET IMPORTED_TARGET glfw3)
+        if(TARGET PkgConfig::GLFW3)
+            set(SYNAPSE_GLFW_TARGET PkgConfig::GLFW3)
+        endif()
+    endif()
+endif()
+
+if(SYNAPSE_GLFW_TARGET STREQUAL "")
+    FetchContent_Declare(
+        glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG 3.4
+        GIT_SHALLOW TRUE
+    )
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(glfw)
+    set(SYNAPSE_GLFW_TARGET glfw)
+endif()
 
 add_library(imgui_backend STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -40,7 +67,7 @@ target_include_directories(imgui_backend PUBLIC
 )
 
 target_link_libraries(imgui_backend PUBLIC
-    PkgConfig::GLFW3
+    ${SYNAPSE_GLFW_TARGET}
     OpenGL::GL
 )
 

@@ -9,8 +9,8 @@
 #include "synapse/core/filesystem/LocalFileSystem.hpp"
 #include "synapse/core/git/GitCliService.hpp"
 #include "synapse/core/github/GhCliGitHubService.hpp"
-#include "synapse/core/ipc/UnixSocketIpc.hpp"
-#include "synapse/core/process/PosixProcessRunner.hpp"
+#include "synapse/core/ipc/LocalIpcFactory.hpp"
+#include "synapse/core/process/ProcessRunnerFactory.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
 #include "synapse/core/project/ProjectAnalyzerRegistry.hpp"
@@ -24,9 +24,9 @@
 int main(int argc, char** argv) {
     synapse::core::events::EventBus eventBus;
     synapse::core::filesystem::LocalFileSystem fileSystem;
-    synapse::core::process::PosixProcessRunner processRunner;
-    synapse::core::git::GitCliService gitService(processRunner, &eventBus);
-    synapse::core::github::GhCliGitHubService githubService(processRunner);
+    auto processRunner = synapse::core::process::createDefaultProcessRunner();
+    synapse::core::git::GitCliService gitService(*processRunner, &eventBus);
+    synapse::core::github::GhCliGitHubService githubService(*processRunner);
 
     synapse::core::project::ProjectAnalyzerRegistry analyzerRegistry;
     analyzerRegistry.registerAnalyzer(std::make_unique<synapse::core::project::CMakeProjectAnalyzer>(fileSystem));
@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     synapse::core::build::ToolchainDetectorRegistry toolchainRegistry;
     toolchainRegistry.registerDetector(std::make_unique<synapse::core::build::CMakeToolchainDetector>(fileSystem));
     toolchainRegistry.registerDetector(std::make_unique<synapse::core::build::GradleToolchainDetector>(fileSystem));
-    synapse::core::build::AsyncBuildService buildService(processRunner, toolchainRegistry, workspaceService, &eventBus);
+    synapse::core::build::AsyncBuildService buildService(*processRunner, toolchainRegistry, workspaceService, &eventBus);
     buildService.registerRunner(std::make_unique<synapse::core::build::CMakeBuildRunner>(fileSystem));
     buildService.registerRunner(std::make_unique<synapse::core::build::GradleBuildRunner>(fileSystem));
 
@@ -52,8 +52,8 @@ int main(int argc, char** argv) {
         &githubService,
         &buildService);
 
-    synapse::core::ipc::UnixSocketIpcClient ipcClient;
-    synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry, &ipcClient);
+    auto ipcClient = synapse::core::ipc::createDefaultIpcClient();
+    synapse::cli::CliDispatcher dispatcher(workspaceService, toolRegistry, ipcClient.get());
 
     std::vector<std::string> args;
     args.reserve(static_cast<std::size_t>(argc > 1 ? argc - 1 : 0));

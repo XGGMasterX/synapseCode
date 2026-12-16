@@ -260,7 +260,7 @@ void CodeEditorView::renderInlineAgentReview(
                 ImVec2(rowPos.x + gutterW, rowMax.y),
                 ImGui::GetColorU32(p.borderSubtle));
 
-            char numBuf[32];
+            char numBuf[64];
             const char marker = line.kind == core::diff::DiffLineKind::Removed
                                     ? '-'
                                     : (line.kind == core::diff::DiffLineKind::Added ? '+' : ' ');

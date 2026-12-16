@@ -5,6 +5,12 @@
 
 #define SYNAPSE_PLUGIN_ABI_VERSION 1u
 
+#ifdef _WIN32
+#define SYNAPSE_PLUGIN_EXPORT __declspec(dllexport)
+#else
+#define SYNAPSE_PLUGIN_EXPORT __attribute__((visibility("default")))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

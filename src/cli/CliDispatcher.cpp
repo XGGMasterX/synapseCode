@@ -1,5 +1,5 @@
 #include "synapse/cli/CliDispatcher.hpp"
-#include "synapse/core/ipc/UnixSocketIpc.hpp"
+#include "synapse/core/ipc/LocalIpcFactory.hpp"
 
 #include <sstream>
 
@@ -21,7 +21,7 @@ core::ax::AgentResult CliDispatcher::executeTool(
     if (!offline && ipcClient_ != nullptr && !workspaceRoot.empty()) {
         std::error_code ec;
         const auto canon = std::filesystem::weakly_canonical(workspaceRoot, ec);
-        const auto sockPath = core::ipc::UnixSocketIpcServer::defaultSocketPath(ec ? workspaceRoot : canon);
+        const auto sockPath = core::ipc::defaultIpcEndpoint(ec ? workspaceRoot : canon);
         const auto ipcResp = ipcClient_->sendRequest(sockPath, {
             {"method", "ax.exec"},
             {"tool", toolName},

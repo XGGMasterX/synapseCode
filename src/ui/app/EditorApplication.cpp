@@ -16,9 +16,10 @@
 #include "synapse/core/github/GhCliGitHubService.hpp"
 #include "synapse/core/i18n/JsonLocalizationService.hpp"
 #include "synapse/core/ipc/MainThreadDispatcher.hpp"
-#include "synapse/core/ipc/UnixSocketIpc.hpp"
+#include "synapse/core/ipc/LocalIpcFactory.hpp"
+#include "synapse/core/platform/PlatformUtils.hpp"
 #include "synapse/core/plugins/PluginManager.hpp"
-#include "synapse/core/process/PosixProcessRunner.hpp"
+#include "synapse/core/process/ProcessRunnerFactory.hpp"
 #include "synapse/core/project/CMakeProjectAnalyzer.hpp"
 #include "synapse/core/project/GradleProjectAnalyzer.hpp"
 #include "synapse/core/project/ProjectAnalyzerRegistry.hpp"
@@ -52,27 +53,15 @@ EditorApplication::EditorApplication(std::filesystem::path initialWorkspace)
     : initialWorkspace_(std::move(initialWorkspace)) {}
 
 std::filesystem::path EditorApplication::resolveI18nDirectory() {
-    std::error_code ec;
-    const auto cwd = std::filesystem::current_path(ec);
-    const std::filesystem::path candidates[] = {
-        cwd / "resources" / "i18n",
-        cwd / "build" / "resources" / "i18n",
-        cwd.parent_path() / "resources" / "i18n",
-    };
-    for (const auto& candidate : candidates) {
-        if (std::filesystem::is_directory(candidate, ec)) {
-            return candidate;
-        }
-    }
-    return cwd / "resources" / "i18n";
+    return core::platform::resolveResourcesDirectory() / "i18n";
 }
 
 int EditorApplication::run() {
     core::events::EventBus eventBus;
     core::filesystem::LocalFileSystem fileSystem;
-    core::process::PosixProcessRunner processRunner;
-    core::git::GitCliService gitService(processRunner, &eventBus);
-    core::github::GhCliGitHubService githubService(processRunner);
+    auto processRunner = core::process::createDefaultProcessRunner();
+    core::git::GitCliService gitService(*processRunner, &eventBus);
+    core::github::GhCliGitHubService githubService(*processRunner);
 
     core::i18n::JsonLocalizationService i18n(fileSystem, &eventBus);
     const auto i18nDir = resolveI18nDirectory();
@@ -101,7 +90,7 @@ int EditorApplication::run() {
     core::build::ToolchainDetectorRegistry toolchainRegistry;
     toolchainRegistry.registerDetector(std::make_unique<core::build::CMakeToolchainDetector>(fileSystem));
     toolchainRegistry.registerDetector(std::make_unique<core::build::GradleToolchainDetector>(fileSystem));
-    core::build::AsyncBuildService buildService(processRunner, toolchainRegistry, workspaceService, &eventBus);
+    core::build::AsyncBuildService buildService(*processRunner, toolchainRegistry, workspaceService, &eventBus);
     buildService.registerRunner(std::make_unique<core::build::CMakeBuildRunner>(fileSystem));
     buildService.registerRunner(std::make_unique<core::build::GradleBuildRunner>(fileSystem));
 
@@ -128,14 +117,14 @@ int EditorApplication::run() {
     core::ax::CliBridgeAgentProvider agentProvider(workspaceService);
     cli::CliDispatcher cliDispatcher(workspaceService, toolRegistry);
     core::ipc::MainThreadDispatcher mainDispatcher;
-    core::ipc::UnixSocketIpcServer ipcServer;
+    auto ipcServer = core::ipc::createDefaultIpcServer();
 
     auto startWorkspaceIpc = [&](const std::filesystem::path& wsRoot) {
         if (wsRoot.empty()) {
             return;
         }
-        const auto sockPath = core::ipc::UnixSocketIpcServer::defaultSocketPath(wsRoot);
-        ipcServer.start(sockPath, [&](const nlohmann::json& req) -> nlohmann::json {
+        const auto sockPath = core::ipc::defaultIpcEndpoint(wsRoot);
+        ipcServer->start(sockPath, [&](const nlohmann::json& req) -> nlohmann::json {
             const std::string method = req.value("method", "");
             if (method == "ping") {
                 return {{"ok", true}, {"workspace", wsRoot.generic_string()}};
@@ -159,7 +148,7 @@ int EditorApplication::run() {
     eventBus.subscribe<core::events::WorkspaceLoadedEvent>(
         [&](const core::events::WorkspaceLoadedEvent& ev) {
             gitService.refresh(ev.rootPath);
-            if (ipcServer.socketPath() != core::ipc::UnixSocketIpcServer::defaultSocketPath(ev.rootPath)) {
+            if (ipcServer->socketPath() != core::ipc::defaultIpcEndpoint(ev.rootPath)) {
                 startWorkspaceIpc(ev.rootPath);
             }
         });
@@ -224,7 +213,7 @@ int EditorApplication::run() {
                 state.compactTab = layout::CompactTab::Editor;
             }
         });
-    core::filesystem::InotifyDirectoryWatcher dirWatcher;
+    auto dirWatcher = core::filesystem::createDefaultDirectoryWatcher();
     double lastPeriodicSync = 0.0;
     views::SearchView searchView(
         i18n,
@@ -261,7 +250,7 @@ int EditorApplication::run() {
         editorService,
         toolRegistry,
         agentProvider,
-        &ipcServer,
+        ipcServer.get(),
         boxes,
         theme);
     views::StatusBarView statusBarView(
@@ -278,15 +267,15 @@ int EditorApplication::run() {
     windowHost.runLoop([&]() {
         mainDispatcher.drain();
         if (explorerView.consumeWatchListDirty()) {
-            dirWatcher.syncWatchedDirectories(explorerView.watchedDirectories());
+            dirWatcher->syncWatchedDirectories(explorerView.watchedDirectories());
         }
         const double now = ImGui::GetTime();
-        const bool fsChanged = dirWatcher.pollChanges();
+        const bool fsChanged = dirWatcher->pollChanges();
         if (fsChanged || (now - lastPeriodicSync) >= 2.0) {
             lastPeriodicSync = now;
             explorerView.invalidateCache();
             if (fsChanged) {
-                dirWatcher.syncWatchedDirectories(explorerView.watchedDirectories());
+                dirWatcher->syncWatchedDirectories(explorerView.watchedDirectories());
                 gitService.refresh(workspaceService.rootPath());
             }
         }
@@ -438,7 +427,7 @@ int EditorApplication::run() {
     }, &theme);
 
     mainDispatcher.cancelAll();
-    ipcServer.stop();
+    ipcServer->stop();
     return 0;
 }
 

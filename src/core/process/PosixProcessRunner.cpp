@@ -1,4 +1,5 @@
 #include "synapse/core/process/PosixProcessRunner.hpp"
+#include "synapse/core/process/ProcessRunnerFactory.hpp"
 
 #include <array>
 #include <cerrno>
@@ -21,6 +22,10 @@ void closePipe(int& fd) {
     }
 }
 
+}
+
+std::unique_ptr<IProcessRunner> createDefaultProcessRunner() {
+    return std::make_unique<PosixProcessRunner>();
 }
 
 ProcessResult PosixProcessRunner::run(
