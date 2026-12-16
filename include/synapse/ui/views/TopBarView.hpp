@@ -25,6 +25,7 @@ struct WorkbenchState {
     bool showRightSidebar{false};
     bool showBottomPanel{false};
     bool showThemeSettings{false};
+    bool showMainMenu{false};
     SidebarSection leftSection{SidebarSection::Explorer};
     layout::CompactTab compactTab{layout::CompactTab::Editor};
     layout::Breakpoint breakpoint{layout::Breakpoint::Wide};

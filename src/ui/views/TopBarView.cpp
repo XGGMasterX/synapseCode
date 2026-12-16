@@ -32,10 +32,18 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
     const auto& p = theme_.palette();
     const float barWidth = ImGui::GetContentRegionAvail().x;
 
+    if (boxes_.boxMenuButton(i18n_.translate("main_menu.button"), state.showMainMenu)) {
+        state.showMainMenu = !state.showMainMenu;
+    }
+
+    ImGui::SameLine(0.0f, 4.0f);
     if (boxes_.boxMenuButton(i18n_.translate("menu.file"))) {
         ImGui::OpenPopup("##FileMenuPopup");
     }
     if (ImGui::BeginPopup("##FileMenuPopup")) {
+        if (ImGui::MenuItem(i18n_.translate("menu.main_menu").c_str(), nullptr, state.showMainMenu)) {
+            state.showMainMenu = !state.showMainMenu;
+        }
         if (ImGui::MenuItem(i18n_.translate("menu.open_workspace").c_str())) {
             openWorkspacePopupRequested_ = true;
         }
@@ -201,6 +209,7 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
         if (submit && !state.workspaceInput.empty()) {
             if (workspace_.openWorkspace(state.workspaceInput, state.projectRootInput)) {
                 state.statusBanner = i18n_.translate("status.workspace_ready");
+                state.showMainMenu = false;
                 ImGui::CloseCurrentPopup();
             }
         }

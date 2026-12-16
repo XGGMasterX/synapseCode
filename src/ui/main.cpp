@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         return response.exitCode;
     }
 
-    std::filesystem::path workspace = std::filesystem::current_path();
+    std::filesystem::path workspace;
     if (argc >= 2) {
         workspace = argv[1];
     }

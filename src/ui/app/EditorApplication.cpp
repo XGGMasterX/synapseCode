@@ -6,6 +6,7 @@
 #include "synapse/core/build/AsyncBuildService.hpp"
 #include "synapse/core/build/BuildRunners.hpp"
 #include "synapse/core/build/ToolchainDetectors.hpp"
+#include "synapse/core/config/UserPreferencesService.hpp"
 #include "synapse/core/diff/AgentChangeReviewService.hpp"
 #include "synapse/core/editor/EditorService.hpp"
 #include "synapse/core/events/EventBus.hpp"
@@ -34,6 +35,7 @@
 #include "synapse/ui/views/BottomPanelView.hpp"
 #include "synapse/ui/views/CodeEditorView.hpp"
 #include "synapse/ui/views/ExplorerView.hpp"
+#include "synapse/ui/views/MainMenuView.hpp"
 #include "synapse/ui/views/ProjectInspectorView.hpp"
 #include "synapse/ui/views/SearchView.hpp"
 #include "synapse/ui/views/SourceControlView.hpp"
@@ -70,20 +72,46 @@ int EditorApplication::run() {
     core::theme::JsonThemeService themeService(fileSystem, &eventBus);
     themeService.loadThemesDirectory(i18nDir.parent_path() / "themes");
 
+    core::config::UserPreferencesService userPrefs(fileSystem);
+    userPrefs.load();
+    if (!userPrefs.preferences().locale.empty()) {
+        i18n.setLocale(userPrefs.preferences().locale);
+    }
+    if (!userPrefs.preferences().theme.empty()) {
+        themeService.setTheme(userPrefs.preferences().theme);
+    }
+
     core::project::ProjectAnalyzerRegistry analyzerRegistry;
     analyzerRegistry.registerAnalyzer(std::make_unique<core::project::CMakeProjectAnalyzer>(fileSystem));
     analyzerRegistry.registerAnalyzer(std::make_unique<core::project::GradleProjectAnalyzer>(fileSystem));
 
     core::project::WorkspaceService workspaceService(fileSystem, analyzerRegistry, &eventBus);
-    workspaceService.openWorkspace(initialWorkspace_);
-    if (!workspaceService.config().locale.empty()) {
-        i18n.setLocale(workspaceService.config().locale);
+    bool openedInitialWorkspace = false;
+    if (!initialWorkspace_.empty() && fileSystem.isDirectory(initialWorkspace_)) {
+        openedInitialWorkspace = workspaceService.openWorkspace(initialWorkspace_);
+    } else if (userPrefs.preferences().reopenLastProject &&
+               !userPrefs.preferences().lastWorkspace.empty() &&
+               fileSystem.isDirectory(userPrefs.preferences().lastWorkspace)) {
+        openedInitialWorkspace = workspaceService.openWorkspace(
+            userPrefs.preferences().lastWorkspace,
+            userPrefs.preferences().lastProjectRoot);
     }
-    if (!workspaceService.config().theme.empty()) {
-        themeService.setTheme(workspaceService.config().theme);
+
+    if (openedInitialWorkspace) {
+        if (!workspaceService.config().locale.empty()) {
+            i18n.setLocale(workspaceService.config().locale);
+        }
+        if (!workspaceService.config().theme.empty()) {
+            themeService.setTheme(workspaceService.config().theme);
+        }
+        themeService.loadWorkspaceOverrides(workspaceService.rootPath());
+        gitService.refresh(workspaceService.rootPath());
+        userPrefs.recordProjectOpened(
+            workspaceService.rootPath(),
+            workspaceService.config().projectRoot,
+            workspaceService.metadata().projectName,
+            core::project::toString(workspaceService.metadata().ecosystem));
     }
-    themeService.loadWorkspaceOverrides(workspaceService.rootPath());
-    gitService.refresh(workspaceService.rootPath());
 
     core::editor::EditorService editorService(fileSystem, &eventBus);
     core::diff::AgentChangeReviewService reviewService(fileSystem, &editorService, &eventBus);
@@ -148,9 +176,19 @@ int EditorApplication::run() {
     eventBus.subscribe<core::events::WorkspaceLoadedEvent>(
         [&](const core::events::WorkspaceLoadedEvent& ev) {
             gitService.refresh(ev.rootPath);
+            themeService.loadWorkspaceOverrides(ev.rootPath);
+            userPrefs.recordProjectOpened(
+                ev.rootPath,
+                workspaceService.config().projectRoot,
+                ev.projectName,
+                core::project::toString(workspaceService.metadata().ecosystem));
             if (ipcServer->socketPath() != core::ipc::defaultIpcEndpoint(ev.rootPath)) {
                 startWorkspaceIpc(ev.rootPath);
             }
+        });
+    eventBus.subscribe<core::events::LocaleChangedEvent>(
+        [&](const core::events::LocaleChangedEvent& ev) {
+            userPrefs.setLocale(ev.localeCode);
         });
 
     theme::ThemeEngine theme;
@@ -162,14 +200,16 @@ int EditorApplication::run() {
     }
 
     eventBus.subscribe<core::events::ThemeChangedEvent>(
-        [&](const core::events::ThemeChangedEvent&) {
+        [&](const core::events::ThemeChangedEvent& ev) {
             theme.applyTheme(themeService.activeTheme());
+            userPrefs.setTheme(ev.themeId);
         });
 
     widgets::BoxWidgets boxes(theme);
     layout::ResponsiveLayout responsiveLayout;
 
     views::WorkbenchState state;
+    state.showMainMenu = !openedInitialWorkspace;
     state.workspaceInput = workspaceService.rootPath().generic_string();
 
     views::BottomPanelView bottomPanelView(i18n, cliDispatcher, toolRegistry, buildService, boxes, theme);
@@ -266,6 +306,15 @@ int EditorApplication::run() {
         boxes,
         theme);
     views::ThemeSettingsView themeSettingsView(i18n, workspaceService, themeService, theme, boxes);
+    views::MainMenuView mainMenuView(
+        i18n,
+        fileSystem,
+        userPrefs,
+        workspaceService,
+        themeService,
+        pluginManager,
+        boxes,
+        theme);
 
     windowHost.runLoop([&]() {
         mainDispatcher.drain();
@@ -339,80 +388,84 @@ int EditorApplication::run() {
         if (ImGui::Begin("##SynapseRootWindow", nullptr, rootFlags)) {
             topBarView.render(ImVec2(0.0f, metrics.topBarHeight), state);
 
-            activityBarView.render(ImVec2(metrics.activityBarWidth, metrics.workspaceHeight), state);
-            ImGui::SameLine(0.0f, metrics.gap);
-
-            if (metrics.breakpoint == layout::Breakpoint::Compact) {
-                const ImVec2 fullSize(metrics.centerColumnWidth, metrics.workspaceHeight);
-                switch (state.compactTab) {
-                    case layout::CompactTab::Explorer:
-                        explorerView.render(fullSize);
-                        break;
-                    case layout::CompactTab::Search:
-                        searchView.render(fullSize);
-                        break;
-                    case layout::CompactTab::SourceControl:
-                        sourceControlView.render(fullSize);
-                        break;
-                    case layout::CompactTab::Project:
-                        projectView.render(fullSize);
-                        break;
-                    case layout::CompactTab::Ax:
-                        axView.render(fullSize);
-                        break;
-                    case layout::CompactTab::Editor:
-                    default:
-                        codeEditorView.render(fullSize);
-                        break;
-                }
+            if (state.showMainMenu) {
+                mainMenuView.render(ImVec2(0.0f, metrics.workspaceHeight), state);
             } else {
-                if (state.showLeftSidebar) {
-                    const ImVec2 leftSize(metrics.leftColumnWidth, metrics.workspaceHeight);
-                    switch (state.leftSection) {
-                        case views::SidebarSection::Search:
-                            searchView.render(leftSize);
+                activityBarView.render(ImVec2(metrics.activityBarWidth, metrics.workspaceHeight), state);
+                ImGui::SameLine(0.0f, metrics.gap);
+
+                if (metrics.breakpoint == layout::Breakpoint::Compact) {
+                    const ImVec2 fullSize(metrics.centerColumnWidth, metrics.workspaceHeight);
+                    switch (state.compactTab) {
+                        case layout::CompactTab::Explorer:
+                            explorerView.render(fullSize);
                             break;
-                        case views::SidebarSection::SourceControl:
-                            sourceControlView.render(leftSize);
+                        case layout::CompactTab::Search:
+                            searchView.render(fullSize);
                             break;
-                        case views::SidebarSection::Project:
-                            projectView.render(leftSize);
+                        case layout::CompactTab::SourceControl:
+                            sourceControlView.render(fullSize);
                             break;
-                        case views::SidebarSection::Explorer:
+                        case layout::CompactTab::Project:
+                            projectView.render(fullSize);
+                            break;
+                        case layout::CompactTab::Ax:
+                            axView.render(fullSize);
+                            break;
+                        case layout::CompactTab::Editor:
                         default:
-                            explorerView.render(leftSize);
+                            codeEditorView.render(fullSize);
                             break;
                     }
+                } else {
+                    if (state.showLeftSidebar) {
+                        const ImVec2 leftSize(metrics.leftColumnWidth, metrics.workspaceHeight);
+                        switch (state.leftSection) {
+                            case views::SidebarSection::Search:
+                                searchView.render(leftSize);
+                                break;
+                            case views::SidebarSection::SourceControl:
+                                sourceControlView.render(leftSize);
+                                break;
+                            case views::SidebarSection::Project:
+                                projectView.render(leftSize);
+                                break;
+                            case views::SidebarSection::Explorer:
+                            default:
+                                explorerView.render(leftSize);
+                                break;
+                        }
 
-                    ImGui::SameLine(0.0f, 0.0f);
-                    float deltaX = 0.0f;
-                    if (boxes.verticalSplitter("##LeftSplitter", metrics.workspaceHeight, deltaX)) {
-                        state.leftSidebarWidth = std::clamp(state.leftSidebarWidth + deltaX, 180.0f, 420.0f);
+                        ImGui::SameLine(0.0f, 0.0f);
+                        float deltaX = 0.0f;
+                        if (boxes.verticalSplitter("##LeftSplitter", metrics.workspaceHeight, deltaX)) {
+                            state.leftSidebarWidth = std::clamp(state.leftSidebarWidth + deltaX, 180.0f, 420.0f);
+                        }
+                        ImGui::SameLine(0.0f, 0.0f);
                     }
-                    ImGui::SameLine(0.0f, 0.0f);
-                }
 
-                ImGui::BeginGroup();
-                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-                codeEditorView.render(ImVec2(metrics.centerColumnWidth, metrics.editorHeight));
-                if (state.showBottomPanel) {
-                    float deltaY = 0.0f;
-                    if (boxes.horizontalSplitter("##BottomSplitter", metrics.centerColumnWidth, deltaY)) {
-                        state.bottomPanelHeight = std::clamp(state.bottomPanelHeight - deltaY, 100.0f, 420.0f);
+                    ImGui::BeginGroup();
+                    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+                    codeEditorView.render(ImVec2(metrics.centerColumnWidth, metrics.editorHeight));
+                    if (state.showBottomPanel) {
+                        float deltaY = 0.0f;
+                        if (boxes.horizontalSplitter("##BottomSplitter", metrics.centerColumnWidth, deltaY)) {
+                            state.bottomPanelHeight = std::clamp(state.bottomPanelHeight - deltaY, 100.0f, 420.0f);
+                        }
+                        bottomPanelView.render(ImVec2(metrics.centerColumnWidth, metrics.bottomPanelHeight));
                     }
-                    bottomPanelView.render(ImVec2(metrics.centerColumnWidth, metrics.bottomPanelHeight));
-                }
-                ImGui::PopStyleVar();
-                ImGui::EndGroup();
+                    ImGui::PopStyleVar();
+                    ImGui::EndGroup();
 
-                if (state.showRightSidebar) {
-                    ImGui::SameLine(0.0f, 0.0f);
-                    float deltaX = 0.0f;
-                    if (boxes.verticalSplitter("##RightSplitter", metrics.workspaceHeight, deltaX)) {
-                        state.rightSidebarWidth = std::clamp(state.rightSidebarWidth - deltaX, 240.0f, 480.0f);
+                    if (state.showRightSidebar) {
+                        ImGui::SameLine(0.0f, 0.0f);
+                        float deltaX = 0.0f;
+                        if (boxes.verticalSplitter("##RightSplitter", metrics.workspaceHeight, deltaX)) {
+                            state.rightSidebarWidth = std::clamp(state.rightSidebarWidth - deltaX, 240.0f, 480.0f);
+                        }
+                        ImGui::SameLine(0.0f, 0.0f);
+                        axView.render(ImVec2(metrics.rightColumnWidth, metrics.workspaceHeight));
                     }
-                    ImGui::SameLine(0.0f, 0.0f);
-                    axView.render(ImVec2(metrics.rightColumnWidth, metrics.workspaceHeight));
                 }
             }
 
