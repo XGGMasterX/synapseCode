@@ -116,7 +116,13 @@ if(SYNAPSE_BUILD_CLI)
 endif()
 
 if(SYNAPSE_BUILD_GUI)
+    set(SYNAPSE_GUI_EXTRA_SOURCES "")
+    if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/synapsecode.rc")
+        list(APPEND SYNAPSE_GUI_EXTRA_SOURCES packaging/windows/synapsecode.rc)
+    endif()
+
     add_executable(synapsecode
+        ${SYNAPSE_GUI_EXTRA_SOURCES}
         src/ui/theme/ThemeEngine.cpp
         src/ui/widgets/BoxWidgets.cpp
         src/ui/widgets/CodeEditorWidget.cpp
@@ -175,3 +181,5 @@ if(SYNAPSE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tests/CMak
     enable_testing()
     add_subdirectory(.local/tests)
 endif()
+
+include(cmake/Packaging.cmake)

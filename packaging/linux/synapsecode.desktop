@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SynapseCode
+GenericName=Code Editor
+Comment=Minimalist C++20 code editor with CLI and AX integration
+Exec=synapsecode %F
+Icon=synapsecode
+Terminal=false
+Categories=Development;IDE;TextEditor;
+Keywords=code;editor;cpp;cmake;gradle;cli;
+StartupNotify=true
+StartupWMClass=synapsecode
