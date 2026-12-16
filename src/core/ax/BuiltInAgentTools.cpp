@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <sstream>
+#include <unistd.h>
 
 namespace synapse::core::ax {
 
@@ -463,6 +464,7 @@ public:
                 {"required", {"query"}},
                 {"properties", {
                     {"query", {{"type", "string"}}},
+                    {"subpath", {{"type", "string"}}},
                     {"maxResults", {{"type", "integer"}}},
                 }},
             },
@@ -480,15 +482,23 @@ public:
         const std::string query = args["query"].get<std::string>();
         const std::size_t maxResults =
             args.contains("maxResults") && args["maxResults"].is_number_integer()
-                ? static_cast<std::size_t>(std::clamp(args["maxResults"].get<int>(), 1, 200))
+                ? static_cast<std::size_t>(std::clamp(args["maxResults"].get<int>(), 1, 500))
                 : 50;
 
+        std::filesystem::path searchRoot = workspace_.rootPath();
+        if (args.contains("subpath") && args["subpath"].is_string() && !args["subpath"].get<std::string>().empty()) {
+            searchRoot = resolveWorkspacePath(workspace_, args["subpath"].get<std::string>());
+        }
+
         nlohmann::json matches = nlohmann::json::array();
-        const auto files = fileSystem_.listFilesRecursive(workspace_.rootPath(), 8);
+        std::size_t totalMatches = 0;
+        std::vector<std::filesystem::path> files;
+        if (fileSystem_.isRegularFile(searchRoot)) {
+            files.push_back(searchRoot);
+        } else {
+            files = fileSystem_.listFilesRecursive(searchRoot, 8);
+        }
         for (const auto& file : files) {
-            if (matches.size() >= maxResults) {
-                break;
-            }
             const auto content = fileSystem_.readText(file);
             if (!content.has_value()) {
                 continue;
@@ -499,15 +509,15 @@ public:
             while (std::getline(stream, line)) {
                 ++lineNumber;
                 if (line.find(query) != std::string::npos) {
-                    std::error_code ec;
-                    const auto rel = std::filesystem::relative(file, workspace_.rootPath(), ec);
-                    matches.push_back({
-                        {"file", ec ? file.generic_string() : rel.generic_string()},
-                        {"line", lineNumber},
-                        {"preview", line.substr(0, 160)},
-                    });
-                    if (matches.size() >= maxResults) {
-                        break;
+                    ++totalMatches;
+                    if (matches.size() < maxResults) {
+                        std::error_code ec;
+                        const auto rel = std::filesystem::relative(file, workspace_.rootPath(), ec);
+                        matches.push_back({
+                            {"file", ec ? file.generic_string() : rel.generic_string()},
+                            {"line", lineNumber},
+                            {"preview", line.substr(0, 160)},
+                        });
                     }
                 }
             }
@@ -516,6 +526,7 @@ public:
         return AgentResult::success({
             {"query", query},
             {"count", matches.size()},
+            {"totalMatches", totalMatches},
             {"matches", matches},
         });
     }
@@ -883,6 +894,191 @@ private:
     theme::IThemeService& themeService_;
 };
 
+class ProjectTargetsTool final : public IAgentTool {
+public:
+    explicit ProjectTargetsTool(project::WorkspaceService& workspace)
+        : workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.targets",
+            "project",
+            "List project targets with optional kind and test filters",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"kind", {{"type", "string"}}},
+                    {"excludeTests", {{"type", "boolean"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        const std::string kindFilter = args.value("kind", "");
+        const bool excludeTests = args.value("excludeTests", false);
+
+        nlohmann::json list = nlohmann::json::array();
+        for (const auto& t : workspace_.metadata().targets) {
+            if (!kindFilter.empty() && t.kind != kindFilter) {
+                continue;
+            }
+            if (excludeTests) {
+                std::string lower = t.name;
+                std::transform(lower.begin(), lower.end(), lower.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (lower.find("test") != std::string::npos || lower.find("bench") != std::string::npos) {
+                    continue;
+                }
+            }
+            list.push_back({
+                {"name", t.name},
+                {"kind", t.kind},
+                {"definedIn", t.definedIn},
+                {"active", t.name == workspace_.config().activeTarget},
+            });
+        }
+        return AgentResult::success({
+            {"projectName", workspace_.metadata().projectName},
+            {"projectRoot", workspace_.projectRoot().generic_string()},
+            {"activeTarget", workspace_.config().activeTarget},
+            {"count", list.size()},
+            {"targets", list},
+        });
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+};
+
+class ProjectArtifactsTool final : public IAgentTool {
+public:
+    explicit ProjectArtifactsTool(project::WorkspaceService& workspace)
+        : workspace_(workspace) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.artifacts",
+            "build",
+            "List executable binaries currently present in the configured build directory",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"maxResults", {{"type", "integer"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        const std::size_t maxResults =
+            args.contains("maxResults") && args["maxResults"].is_number_integer()
+                ? static_cast<std::size_t>(std::clamp(args["maxResults"].get<int>(), 1, 200))
+                : 100;
+
+        const std::string buildDirStr =
+            workspace_.config().buildDirectory.empty() ? "build" : workspace_.config().buildDirectory;
+        std::filesystem::path buildDir(buildDirStr);
+        if (!buildDir.is_absolute()) {
+            buildDir = workspace_.projectRoot() / buildDir;
+        }
+
+        nlohmann::json artifacts = nlohmann::json::array();
+        std::error_code ec;
+        if (std::filesystem::is_directory(buildDir, ec)) {
+            for (auto it = std::filesystem::recursive_directory_iterator(
+                     buildDir, std::filesystem::directory_options::skip_permission_denied, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator();
+                 it.increment(ec)) {
+                const auto name = it->path().filename().string();
+                if (it->is_directory(ec)) {
+                    if (name == "CMakeFiles" || name == "_deps" || name == ".git" || it.depth() >= 3) {
+                        it.disable_recursion_pending();
+                    }
+                    continue;
+                }
+                if (it->is_regular_file(ec) && ::access(it->path().c_str(), X_OK) == 0) {
+                    const auto ext = it->path().extension().string();
+                    if (ext == ".so" || ext == ".a" || ext == ".cmake" || ext == ".sh" || ext == ".py") {
+                        continue;
+                    }
+                    std::error_code relEc;
+                    const auto rel = std::filesystem::relative(it->path(), buildDir, relEc);
+                    artifacts.push_back({
+                        {"name", name},
+                        {"relativePath", relEc ? name : rel.generic_string()},
+                        {"fullPath", it->path().generic_string()},
+                        {"sizeBytes", it->file_size(relEc)},
+                    });
+                    if (artifacts.size() >= maxResults) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return AgentResult::success({
+            {"buildDirectory", buildDir.generic_string()},
+            {"count", artifacts.size()},
+            {"artifacts", artifacts},
+        });
+    }
+
+private:
+    project::WorkspaceService& workspace_;
+};
+
+class ProjectPlanTool final : public IAgentTool {
+public:
+    explicit ProjectPlanTool(build::AsyncBuildService& buildService)
+        : buildService_(buildService) {}
+
+    AgentToolSpec spec() const override {
+        return AgentToolSpec{
+            "project.plan",
+            "build",
+            "Dry-run preview of the exact command, working directory, and environment for configure/build/run/test",
+            {
+                {"type", "object"},
+                {"properties", {
+                    {"action", {{"type", "string"}, {"description", "configure, build, run, or test"}}},
+                }},
+            },
+        };
+    }
+
+    AgentResult execute(const nlohmann::json& args) override {
+        const std::string actionStr = args.value("action", "run");
+        build::BuildAction action = build::BuildAction::Run;
+        if (actionStr == "configure") {
+            action = build::BuildAction::Configure;
+        } else if (actionStr == "build") {
+            action = build::BuildAction::Build;
+        } else if (actionStr == "test") {
+            action = build::BuildAction::Test;
+        } else if (actionStr != "run") {
+            return AgentResult::failure("Unknown action: " + actionStr);
+        }
+
+        const auto plan = buildService_.planAction(action);
+        return AgentResult{
+            plan.valid,
+            {
+                {"action", build::toString(action)},
+                {"valid", plan.valid},
+                {"command", plan.displayCommand},
+                {"args", plan.args},
+                {"workingDir", plan.workingDir.generic_string()},
+                {"envOverrides", plan.envOverrides},
+            },
+            plan.error,
+        };
+    }
+
+private:
+    build::AsyncBuildService& buildService_;
+};
+
 class ProjectScaffoldTool final : public IAgentTool {
 public:
     ProjectScaffoldTool(
@@ -972,6 +1168,8 @@ void registerBuiltInAgentTools(
     theme::IThemeService* themeService) {
     registry.registerTool(std::make_unique<ProjectInspectTool>(workspaceService));
     registry.registerTool(std::make_unique<ProjectTreeTool>(fileSystem, workspaceService));
+    registry.registerTool(std::make_unique<ProjectTargetsTool>(workspaceService));
+    registry.registerTool(std::make_unique<ProjectArtifactsTool>(workspaceService));
     registry.registerTool(std::make_unique<ProjectScaffoldTool>(fileSystem, workspaceService));
     registry.registerTool(std::make_unique<ConfigGetTool>(workspaceService));
     registry.registerTool(std::make_unique<ConfigSetTool>(workspaceService));
@@ -990,6 +1188,7 @@ void registerBuiltInAgentTools(
     }
     if (buildService != nullptr) {
         registry.registerTool(std::make_unique<ProjectToolchainTool>(*buildService));
+        registry.registerTool(std::make_unique<ProjectPlanTool>(*buildService));
         registry.registerTool(std::make_unique<ProjectBuildActionTool>(
             *buildService, build::BuildAction::Configure, "project.configure", "Configure project build system"));
         registry.registerTool(std::make_unique<ProjectBuildActionTool>(
