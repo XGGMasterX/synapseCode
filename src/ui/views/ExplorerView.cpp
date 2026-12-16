@@ -29,6 +29,27 @@ std::string displayRelativeOrFull(
     return target.generic_string();
 }
 
+std::string trimCopy(const std::string& input) {
+    const std::size_t start = input.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) {
+        return {};
+    }
+    const std::size_t end = input.find_last_not_of(" \t\r\n");
+    return input.substr(start, end - start + 1);
+}
+
+bool hasInvalidTraversal(const std::filesystem::path& rel) {
+    if (rel.empty() || rel.is_absolute()) {
+        return true;
+    }
+    for (const auto& part : rel) {
+        if (part == ".." || part == ".") {
+            return true;
+        }
+    }
+    return false;
+}
+
 }
 
 ExplorerView::ExplorerView(
@@ -40,7 +61,8 @@ ExplorerView::ExplorerView(
     const core::git::IGitService& gitService,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme,
-    std::function<void()> onFileOpened)
+    std::function<void()> onFileOpened,
+    std::function<void()> onFilesystemMutated)
     : i18n_(i18n),
       fileSystem_(fileSystem),
       workspace_(workspace),
@@ -49,7 +71,8 @@ ExplorerView::ExplorerView(
       gitService_(gitService),
       boxes_(boxes),
       theme_(theme),
-      onFileOpened_(std::move(onFileOpened)) {}
+      onFileOpened_(std::move(onFileOpened)),
+      onFilesystemMutated_(std::move(onFilesystemMutated)) {}
 
 void ExplorerView::syncConfigRootInput() {
     syncedProjectRoot_ = workspace_.projectRoot().generic_string();
@@ -105,6 +128,257 @@ bool ExplorerView::directoryHasPendingAgent(const std::filesystem::path& dirPath
     return false;
 }
 
+void ExplorerView::beginActionModal(
+    ActionKind kind,
+    const std::filesystem::path& targetPath,
+    bool targetIsDirectory) {
+    pendingAction_ = kind;
+    actionTargetPath_ = targetPath;
+    actionTargetIsDir_ = targetIsDirectory;
+    actionError_.clear();
+    if (kind == ActionKind::Rename) {
+        actionInput_ = targetPath.filename().string();
+    } else {
+        actionInput_.clear();
+    }
+    openActionModalRequested_ = true;
+    focusActionInput_ = true;
+}
+
+void ExplorerView::renderEntryContextMenu(
+    const std::string& popupId,
+    const std::filesystem::path& entryPath,
+    bool isDirectory) {
+    if (!ImGui::BeginPopupContextItem(popupId.c_str())) {
+        return;
+    }
+    const std::filesystem::path createDir = isDirectory ? entryPath : entryPath.parent_path();
+    if (ImGui::MenuItem(i18n_.translate("explorer.ctx_new_file").c_str())) {
+        beginActionModal(ActionKind::NewFile, createDir, true);
+    }
+    if (ImGui::MenuItem(i18n_.translate("explorer.ctx_new_folder").c_str())) {
+        beginActionModal(ActionKind::NewFolder, createDir, true);
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem(i18n_.translate("explorer.ctx_rename").c_str())) {
+        beginActionModal(ActionKind::Rename, entryPath, isDirectory);
+    }
+    if (ImGui::MenuItem(i18n_.translate("explorer.ctx_delete").c_str())) {
+        beginActionModal(ActionKind::Delete, entryPath, isDirectory);
+    }
+    ImGui::EndPopup();
+}
+
+void ExplorerView::updateExpandedDirsAfterRename(
+    const std::filesystem::path& oldPath,
+    const std::filesystem::path& newPath) {
+    const std::string oldStr = oldPath.generic_string();
+    const std::string oldPrefix = oldStr + "/";
+    const std::string newStr = newPath.generic_string();
+
+    std::unordered_set<std::string> updated;
+    updated.reserve(expandedDirs_.size());
+    for (const auto& dir : expandedDirs_) {
+        if (dir == oldStr) {
+            updated.insert(newStr);
+        } else if (dir.rfind(oldPrefix, 0) == 0) {
+            updated.insert(newStr + "/" + dir.substr(oldPrefix.size()));
+        } else {
+            updated.insert(dir);
+        }
+    }
+    expandedDirs_ = std::move(updated);
+}
+
+bool ExplorerView::executePendingAction() {
+    actionError_.clear();
+
+    if (pendingAction_ == ActionKind::Delete) {
+        if (!fileSystem_.removeEntry(actionTargetPath_)) {
+            actionError_ = i18n_.translate("explorer.error_delete");
+            return false;
+        }
+        editor_.handlePathDeleted(actionTargetPath_);
+        invalidateCache();
+        watchListDirty_ = true;
+        if (onFilesystemMutated_) {
+            onFilesystemMutated_();
+        }
+        return true;
+    }
+
+    const std::string cleaned = trimCopy(actionInput_);
+    if (cleaned.empty()) {
+        actionError_ = i18n_.translate("explorer.error_empty_name");
+        return false;
+    }
+
+    if (pendingAction_ == ActionKind::Rename) {
+        if (cleaned.find('/') != std::string::npos || cleaned.find('\\') != std::string::npos ||
+            cleaned == "." || cleaned == "..") {
+            actionError_ = i18n_.translate("explorer.error_invalid_name");
+            return false;
+        }
+        const std::filesystem::path destination = actionTargetPath_.parent_path() / cleaned;
+        if (destination == actionTargetPath_) {
+            return true;
+        }
+        if (fileSystem_.exists(destination)) {
+            actionError_ = i18n_.translate("explorer.error_already_exists");
+            return false;
+        }
+        if (!fileSystem_.renameEntry(actionTargetPath_, destination)) {
+            actionError_ = i18n_.translate("explorer.error_rename");
+            return false;
+        }
+        if (actionTargetIsDir_) {
+            updateExpandedDirsAfterRename(actionTargetPath_, destination);
+        }
+        editor_.handlePathRenamed(actionTargetPath_, destination);
+        invalidateCache();
+        watchListDirty_ = true;
+        if (onFilesystemMutated_) {
+            onFilesystemMutated_();
+        }
+        return true;
+    }
+
+    const std::filesystem::path rel(cleaned);
+    if (hasInvalidTraversal(rel)) {
+        actionError_ = i18n_.translate("explorer.error_invalid_name");
+        return false;
+    }
+    const std::filesystem::path destination = actionTargetPath_ / rel;
+    if (fileSystem_.exists(destination)) {
+        actionError_ = i18n_.translate("explorer.error_already_exists");
+        return false;
+    }
+
+    if (pendingAction_ == ActionKind::NewFile) {
+        if (!fileSystem_.writeText(destination, "")) {
+            actionError_ = i18n_.translate("explorer.error_create");
+            return false;
+        }
+        expandedDirs_.insert(actionTargetPath_.generic_string());
+        if (destination.has_parent_path()) {
+            expandedDirs_.insert(destination.parent_path().generic_string());
+        }
+        invalidateCache();
+        watchListDirty_ = true;
+        if (onFilesystemMutated_) {
+            onFilesystemMutated_();
+        }
+        if (editor_.openFile(destination) && onFileOpened_) {
+            onFileOpened_();
+        }
+        return true;
+    }
+
+    if (pendingAction_ == ActionKind::NewFolder) {
+        if (!fileSystem_.createDirectories(destination)) {
+            actionError_ = i18n_.translate("explorer.error_create");
+            return false;
+        }
+        expandedDirs_.insert(actionTargetPath_.generic_string());
+        expandedDirs_.insert(destination.generic_string());
+        invalidateCache();
+        watchListDirty_ = true;
+        if (onFilesystemMutated_) {
+            onFilesystemMutated_();
+        }
+        return true;
+    }
+
+    return false;
+}
+
+void ExplorerView::renderActionModal() {
+    if (openActionModalRequested_) {
+        ImGui::OpenPopup("##ExplorerActionModal");
+        openActionModalRequested_ = false;
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_Always);
+    if (!ImGui::BeginPopupModal("##ExplorerActionModal", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+        return;
+    }
+
+    const auto& p = theme_.palette();
+    std::string titleKey = "explorer.ctx_new_file";
+    if (pendingAction_ == ActionKind::NewFolder) {
+        titleKey = "explorer.ctx_new_folder";
+    } else if (pendingAction_ == ActionKind::Rename) {
+        titleKey = "explorer.ctx_rename";
+    } else if (pendingAction_ == ActionKind::Delete) {
+        titleKey = "explorer.ctx_delete";
+    }
+
+    ImGui::TextColored(p.textPrimary, "%s", i18n_.translate(titleKey).c_str());
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    const std::string relTarget = displayRelativeOrFull(browseRoot_, actionTargetPath_);
+    bool confirmTriggered = false;
+
+    if (pendingAction_ == ActionKind::Delete) {
+        const std::string confirmMsg = i18n_.format(
+            actionTargetIsDir_ ? "explorer.delete_folder_confirm" : "explorer.delete_file_confirm",
+            {{"name", actionTargetPath_.filename().string()}});
+        ImGui::TextWrapped("%s", confirmMsg.c_str());
+        ImGui::TextColored(p.textMuted, "%s", relTarget.c_str());
+    } else {
+        ImGui::TextColored(p.textMuted, "%s", relTarget.c_str());
+        if (focusActionInput_) {
+            ImGui::SetKeyboardFocusHere();
+            focusActionInput_ = false;
+        }
+        ImGui::SetNextItemWidth(-1.0f);
+        const std::string placeholder = i18n_.translate(
+            pendingAction_ == ActionKind::NewFolder
+                ? "explorer.new_folder_placeholder"
+                : (pendingAction_ == ActionKind::Rename
+                       ? "explorer.rename_placeholder"
+                       : "explorer.new_file_placeholder"));
+        if (ImGui::InputTextWithHint(
+                "##ExplorerActionInput",
+                placeholder.c_str(),
+                &actionInput_,
+                ImGuiInputTextFlags_EnterReturnsTrue)) {
+            confirmTriggered = true;
+        }
+    }
+
+    if (!actionError_.empty()) {
+        ImGui::Spacing();
+        ImGui::TextColored(p.gitDeleted, "%s", actionError_.c_str());
+    }
+
+    ImGui::Spacing();
+    const std::string confirmLabel = i18n_.translate(
+        pendingAction_ == ActionKind::Delete ? "explorer.confirm_delete" : "explorer.confirm_action");
+    if (boxes_.boxButton(confirmLabel + "##ExplorerConfirmBtn", ImVec2(110.0f, 26.0f), true)) {
+        confirmTriggered = true;
+    }
+    ImGui::SameLine(0.0f, 8.0f);
+    bool cancelTriggered = boxes_.boxButton(i18n_.translate("explorer.cancel") + "##ExplorerCancelBtn", ImVec2(96.0f, 26.0f));
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        cancelTriggered = true;
+    }
+
+    if (confirmTriggered) {
+        if (executePendingAction()) {
+            pendingAction_ = ActionKind::None;
+            ImGui::CloseCurrentPopup();
+        }
+    } else if (cancelTriggered) {
+        pendingAction_ = ActionKind::None;
+        actionError_.clear();
+        ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+}
+
 const std::vector<core::filesystem::FileEntry>& ExplorerView::entriesFor(const std::filesystem::path& dir) {
     const std::string key = dir.generic_string();
     auto it = dirCache_.find(key);
@@ -146,6 +420,7 @@ void ExplorerView::renderDirectoryChildren(const std::filesystem::path& dir, int
                 }
                 watchListDirty_ = true;
             }
+            renderEntryContextMenu("##ctx_dir_" + key, entry.path, true);
             if (expandedDirs_.contains(key)) {
                 renderDirectoryChildren(entry.path, depth + 1);
             }
@@ -190,6 +465,7 @@ void ExplorerView::renderDirectoryChildren(const std::filesystem::path& dir, int
                 onFileOpened_();
             }
         }
+        renderEntryContextMenu("##ctx_file_" + key, entry.path, false);
     }
 }
 
@@ -261,6 +537,7 @@ void ExplorerView::renderFilteredMatches(
                 onFileOpened_();
             }
         }
+        renderEntryContextMenu("##ctx_flt_" + entry.path.generic_string(), entry.path, false);
     }
 }
 
@@ -398,8 +675,22 @@ void ExplorerView::render(const ImVec2& size) {
         }
     }
 
+    if (ImGui::BeginPopupContextWindow(
+            "##ExplorerEmptyCtx",
+            ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+        if (ImGui::MenuItem(i18n_.translate("explorer.ctx_new_file").c_str())) {
+            beginActionModal(ActionKind::NewFile, browseRoot_, true);
+        }
+        if (ImGui::MenuItem(i18n_.translate("explorer.ctx_new_folder").c_str())) {
+            beginActionModal(ActionKind::NewFolder, browseRoot_, true);
+        }
+        ImGui::EndPopup();
+    }
+
     ImGui::EndChild();
     ImGui::PopStyleVar();
+
+    renderActionModal();
 
     boxes_.endBox();
 }

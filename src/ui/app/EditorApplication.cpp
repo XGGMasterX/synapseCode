@@ -212,6 +212,9 @@ int EditorApplication::run() {
             if (state.breakpoint == layout::Breakpoint::Compact) {
                 state.compactTab = layout::CompactTab::Editor;
             }
+        },
+        [&]() {
+            gitService.refresh(workspaceService.rootPath());
         });
     auto dirWatcher = core::filesystem::createDefaultDirectoryWatcher();
     double lastPeriodicSync = 0.0;

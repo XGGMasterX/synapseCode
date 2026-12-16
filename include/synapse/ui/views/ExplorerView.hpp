@@ -28,7 +28,8 @@ public:
         const core::git::IGitService& gitService,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme,
-        std::function<void()> onFileOpened = {});
+        std::function<void()> onFileOpened = {},
+        std::function<void()> onFilesystemMutated = {});
 
     void invalidateCache();
     std::vector<std::filesystem::path> watchedDirectories() const;
@@ -37,9 +38,22 @@ public:
     void render(const ImVec2& size) override;
 
 private:
+    enum class ActionKind {
+        None,
+        NewFile,
+        NewFolder,
+        Rename,
+        Delete,
+    };
+
     const std::vector<core::filesystem::FileEntry>& entriesFor(const std::filesystem::path& dir);
     void renderDirectoryChildren(const std::filesystem::path& dir, int depth);
     void renderFilteredMatches(const std::filesystem::path& dir, int depth, std::size_t& renderedCount);
+    void renderEntryContextMenu(const std::string& popupId, const std::filesystem::path& entryPath, bool isDirectory);
+    void beginActionModal(ActionKind kind, const std::filesystem::path& targetPath, bool targetIsDirectory);
+    void renderActionModal();
+    bool executePendingAction();
+    void updateExpandedDirsAfterRename(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
     bool directoryHasPendingAgent(const std::filesystem::path& dirPath) const;
     void syncConfigRootInput();
 
@@ -52,6 +66,7 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
     std::function<void()> onFileOpened_;
+    std::function<void()> onFilesystemMutated_;
 
     std::string filterText_;
     std::string configRootInput_;
@@ -61,6 +76,14 @@ private:
     bool watchListDirty_{true};
     std::unordered_set<std::string> expandedDirs_;
     std::unordered_map<std::string, std::vector<core::filesystem::FileEntry>> dirCache_;
+
+    ActionKind pendingAction_{ActionKind::None};
+    std::filesystem::path actionTargetPath_;
+    bool actionTargetIsDir_{false};
+    std::string actionInput_;
+    std::string actionError_;
+    bool openActionModalRequested_{false};
+    bool focusActionInput_{false};
 };
 
 }
