@@ -25,6 +25,7 @@ struct WorkbenchState {
     bool showLeftSidebar{true};
     bool showRightSidebar{false};
     bool showBottomPanel{false};
+    bool showMinimap{true};
     bool showThemeSettings{false};
     bool showMainMenu{false};
     bool reopenWorkspaceModal{false};

@@ -256,6 +256,10 @@ void CodeEditorView::renderGitDiffViewer() {
     }
 }
 
+void CodeEditorView::setShowMinimap(bool show) noexcept {
+    codeWidget_.setShowMinimap(show);
+}
+
 void CodeEditorView::jumpToLine(std::size_t oneBasedLine) {
     codeWidget_.jumpToLine(oneBasedLine);
 }

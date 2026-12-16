@@ -33,6 +33,7 @@ public:
         const core::git::IGitService* gitService = nullptr);
 
     void render(const ImVec2& size) override;
+    void setShowMinimap(bool show) noexcept;
     void jumpToLine(std::size_t oneBasedLine);
     void openGitDiff(
         const std::string& relativePath,

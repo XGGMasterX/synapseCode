@@ -20,7 +20,8 @@
     "redo": "Refazer",
     "toggle_sidebar": "Mostrar Painel Esquerdo",
     "toggle_bottom": "Mostrar Painel Inferior",
-    "toggle_ax": "Mostrar Painel AX"
+    "toggle_ax": "Mostrar Painel AX",
+    "toggle_minimap": "Mostrar Minimapa"
   },
   "topbar": {
     "workspace": "Projeto",

@@ -64,6 +64,7 @@ void CodeEditorWidget::setText(const std::string& content) {
     }
     cursor_ = clampCoord(cursor_);
     selAnchor_ = clampCoord(selAnchor_);
+    minimapDirty_ = true;
 }
 
 std::string CodeEditorWidget::text() const {
@@ -78,7 +79,15 @@ std::string CodeEditorWidget::text() const {
 }
 
 void CodeEditorWidget::setTabSize(int tabSize) noexcept {
-    tabSize_ = std::clamp(tabSize, 2, 8);
+    const int clamped = std::clamp(tabSize, 2, 8);
+    if (tabSize_ != clamped) {
+        tabSize_ = clamped;
+        minimapDirty_ = true;
+    }
+}
+
+void CodeEditorWidget::setShowMinimap(bool show) noexcept {
+    showMinimap_ = show;
 }
 
 void CodeEditorWidget::jumpToLine(std::size_t oneBasedLine) {
@@ -237,9 +246,207 @@ ImVec4 CodeEditorWidget::colorForToken(core::syntax::TokenKind kind) const {
     }
 }
 
+void CodeEditorWidget::rebuildMinimapCache(const std::string& languageId) {
+    minimapSpans_.clear();
+    minimapSpans_.resize(lines_.size());
+    minimapLanguage_ = languageId;
+    minimapDirty_ = false;
+
+    const auto& tokenizer = tokenizers_.resolve(languageId);
+    constexpr float kCharScale = 0.85f;
+    constexpr std::size_t kMaxCols = 96;
+
+    for (std::size_t lineIdx = 0; lineIdx < lines_.size(); ++lineIdx) {
+        const std::string& lineText = lines_[lineIdx];
+        if (lineText.empty()) {
+            continue;
+        }
+        const auto tokens = tokenizer.tokenizeLine(lineText);
+        auto& out = minimapSpans_[lineIdx];
+
+        std::size_t visualCol = 0;
+        std::size_t bytePos = 0;
+        for (const auto& tok : tokens) {
+            if (tok.start >= lineText.size() || tok.length == 0) {
+                continue;
+            }
+            while (bytePos < tok.start && bytePos < lineText.size()) {
+                visualCol += (lineText[bytePos] == '\t') ? static_cast<std::size_t>(tabSize_) : 1U;
+                ++bytePos;
+            }
+            if (visualCol >= kMaxCols) {
+                break;
+            }
+
+            const std::size_t tokEnd = std::min(tok.start + tok.length, lineText.size());
+            std::size_t runStartCol = visualCol;
+            std::size_t runLen = 0;
+            for (std::size_t k = tok.start; k < tokEnd; ++k) {
+                const char ch = lineText[k];
+                const std::size_t adv = (ch == '\t') ? static_cast<std::size_t>(tabSize_) : 1U;
+                if (ch == ' ' || ch == '\t' || ch == '\r') {
+                    if (runLen > 0) {
+                        out.push_back(MinimapSpan{
+                            static_cast<float>(runStartCol) * kCharScale,
+                            std::max(1.2f, static_cast<float>(runLen) * kCharScale),
+                            tok.kind});
+                        runLen = 0;
+                    }
+                    visualCol += adv;
+                    runStartCol = visualCol;
+                } else {
+                    if (runLen == 0) {
+                        runStartCol = visualCol;
+                    }
+                    if (visualCol < kMaxCols) {
+                        runLen += adv;
+                    }
+                    visualCol += adv;
+                }
+            }
+            bytePos = tokEnd;
+            if (runLen > 0) {
+                out.push_back(MinimapSpan{
+                    static_cast<float>(runStartCol) * kCharScale,
+                    std::max(1.2f, static_cast<float>(runLen) * kCharScale),
+                    tok.kind});
+            }
+        }
+    }
+}
+
+void CodeEditorWidget::renderMinimap(
+    const char* id,
+    const ImVec2& size,
+    float scrollY,
+    float maxScrollY,
+    float lineHeight,
+    float editorWinH) {
+    const auto& p = theme_.palette();
+    const std::string mmId = std::string(id) + "_Minimap";
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    if (ImGui::BeginChild(
+            mmId.c_str(),
+            size,
+            ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        const float mapW = std::max(ImGui::GetWindowWidth(), 40.0f);
+        const float mapH = std::max(ImGui::GetWindowHeight(), 40.0f);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+
+        draw->AddLine(
+            ImVec2(pos.x, pos.y),
+            ImVec2(pos.x, pos.y + mapH),
+            ImGui::GetColorU32(p.borderSubtle));
+
+        constexpr float kLineStep = 3.0f;
+        constexpr float kBarH = 1.8f;
+        constexpr float kTopPad = 4.0f;
+        constexpr float kLeftPad = 6.0f;
+
+        const std::size_t totalLines = lines_.size();
+        const float visibleMapLinesF = std::max(1.0f, (mapH - kTopPad * 2.0f) / kLineStep);
+        const float scrollRatio = (maxScrollY > 0.0f) ? std::clamp(scrollY / maxScrollY, 0.0f, 1.0f) : 0.0f;
+        const float mapStartLineF = (static_cast<float>(totalLines) > visibleMapLinesF)
+                                        ? scrollRatio * (static_cast<float>(totalLines) - visibleMapLinesF)
+                                        : 0.0f;
+
+        const std::size_t firstMapLine = static_cast<std::size_t>(std::max(0.0f, std::floor(mapStartLineF)));
+        const std::size_t lastMapLine = std::min(
+            totalLines,
+            firstMapLine + static_cast<std::size_t>(std::ceil(visibleMapLinesF)) + 2);
+
+        const float firstVisibleEditorLine = (lineHeight > 0.0f) ? (scrollY / lineHeight) : 0.0f;
+        const float visibleEditorLines = (lineHeight > 0.0f) ? (editorWinH / lineHeight) : 1.0f;
+        const float sliderTop = std::clamp(
+            pos.y + kTopPad + (firstVisibleEditorLine - mapStartLineF) * kLineStep,
+            pos.y,
+            pos.y + mapH);
+        const float sliderBottom = std::clamp(
+            pos.y + kTopPad + (firstVisibleEditorLine + visibleEditorLines - mapStartLineF) * kLineStep,
+            sliderTop + 14.0f,
+            pos.y + mapH);
+
+        ImVec4 sliderFill = p.activeBg;
+        sliderFill.w = 0.55f;
+        ImVec4 sliderBorder = p.borderStrong;
+        sliderBorder.w = 0.70f;
+        draw->AddRectFilled(
+            ImVec2(pos.x + 1.0f, sliderTop),
+            ImVec2(pos.x + mapW, sliderBottom),
+            ImGui::GetColorU32(sliderFill));
+        draw->AddRect(
+            ImVec2(pos.x + 1.0f, sliderTop),
+            ImVec2(pos.x + mapW, sliderBottom),
+            ImGui::GetColorU32(sliderBorder));
+
+        const float maxSpanX = pos.x + mapW - 4.0f;
+        for (std::size_t i = firstMapLine; i < lastMapLine; ++i) {
+            const float y = pos.y + kTopPad + (static_cast<float>(i) - mapStartLineF) * kLineStep;
+            if (y + kBarH < pos.y || y > pos.y + mapH) {
+                continue;
+            }
+            if (i == cursor_.line) {
+                ImVec4 curBand = p.accent;
+                curBand.w = 0.25f;
+                draw->AddRectFilled(
+                    ImVec2(pos.x + 1.0f, y - 0.5f),
+                    ImVec2(pos.x + mapW, y + kBarH + 0.5f),
+                    ImGui::GetColorU32(curBand));
+            }
+            if (i < minimapSpans_.size()) {
+                for (const auto& sp : minimapSpans_[i]) {
+                    const float x0 = pos.x + kLeftPad + sp.xStart;
+                    if (x0 >= maxSpanX) {
+                        break;
+                    }
+                    const float x1 = std::min(x0 + sp.width, maxSpanX);
+                    ImVec4 col = colorForToken(sp.kind);
+                    col.w *= 0.62f;
+                    draw->AddRectFilled(
+                        ImVec2(x0, y),
+                        ImVec2(x1, y + kBarH),
+                        ImGui::GetColorU32(col));
+                }
+            }
+        }
+
+        ImGui::InvisibleButton("##MinimapHit", ImVec2(mapW, mapH));
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            draggingMinimap_ = true;
+        }
+        if (draggingMinimap_) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                const float mouseY = ImGui::GetIO().MousePos.y;
+                const float targetLine = mapStartLineF + (mouseY - pos.y - kTopPad) / kLineStep;
+                const float targetScroll = (targetLine - visibleEditorLines * 0.5f) * lineHeight;
+                pendingScrollY_ = std::clamp(targetScroll, 0.0f, std::max(0.0f, maxScrollY));
+            } else {
+                draggingMinimap_ = false;
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+
 bool CodeEditorWidget::render(const char* id, const std::string& languageId, const ImVec2& size) {
     const auto& p = theme_.palette();
     bool modified = false;
+
+    const bool renderMinimapPane = showMinimap_ && size.x >= 360.0f;
+    const float minimapWidth = renderMinimapPane ? 86.0f : 0.0f;
+    const ImVec2 editorSize(std::max(size.x - minimapWidth, 120.0f), size.y);
+
+    float capturedScrollY = 0.0f;
+    float capturedMaxScrollY = 0.0f;
+    float capturedLineHeight = 18.0f;
+    float capturedWinH = size.y;
 
     if (theme_.codeFont() != nullptr) {
         ImGui::PushFont(theme_.codeFont());
@@ -250,9 +457,13 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
 
     if (ImGui::BeginChild(
             id,
-            size,
+            editorSize,
             ImGuiChildFlags_None,
             ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoMove)) {
+        if (pendingScrollY_ >= 0.0f) {
+            ImGui::SetScrollY(pendingScrollY_);
+            pendingScrollY_ = -1.0f;
+        }
         const float charWidth = ImGui::CalcTextSize("M").x;
         const float lineHeight = ImGui::GetTextLineHeight() + 4.0f;
         const int digitCount = std::max(3, static_cast<int>(std::to_string(lines_.size()).size()));
@@ -575,6 +786,11 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
                 ImGui::GetColorU32(lineIdx == cursor_.line ? p.textPrimary : p.textMuted),
                 lineNumBuf);
         }
+
+        capturedScrollY = ImGui::GetScrollY();
+        capturedMaxScrollY = ImGui::GetScrollMaxY();
+        capturedLineHeight = lineHeight;
+        capturedWinH = winH;
     }
     ImGui::EndChild();
 
@@ -582,6 +798,24 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
     ImGui::PopStyleColor();
     if (theme_.codeFont() != nullptr) {
         ImGui::PopFont();
+    }
+
+    if (modified) {
+        minimapDirty_ = true;
+    }
+
+    if (renderMinimapPane) {
+        if (minimapDirty_ || minimapLanguage_ != languageId) {
+            rebuildMinimapCache(languageId);
+        }
+        ImGui::SameLine(0.0f, 0.0f);
+        renderMinimap(
+            id,
+            ImVec2(minimapWidth, size.y),
+            capturedScrollY,
+            capturedMaxScrollY,
+            capturedLineHeight,
+            capturedWinH);
     }
 
     return modified;

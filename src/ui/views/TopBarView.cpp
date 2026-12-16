@@ -153,6 +153,9 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
         if (ImGui::MenuItem(i18n_.translate("menu.toggle_ax").c_str(), nullptr, state.showRightSidebar)) {
             state.showRightSidebar = !state.showRightSidebar;
         }
+        if (ImGui::MenuItem(i18n_.translate("menu.toggle_minimap").c_str(), nullptr, state.showMinimap)) {
+            state.showMinimap = !state.showMinimap;
+        }
         ImGui::Separator();
         if (ImGui::MenuItem(i18n_.translate("theme.menu_item").c_str(), nullptr, state.showThemeSettings)) {
             state.showThemeSettings = !state.showThemeSettings;

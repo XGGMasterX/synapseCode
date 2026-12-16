@@ -471,6 +471,7 @@ int EditorApplication::run() {
             if (state.showMainMenu) {
                 mainMenuView.render(ImVec2(0.0f, metrics.workspaceHeight), state);
             } else {
+                codeEditorView.setShowMinimap(state.showMinimap);
                 activityBarView.render(ImVec2(metrics.activityBarWidth, metrics.workspaceHeight), state);
                 ImGui::SameLine(0.0f, metrics.gap);
 

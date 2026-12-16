@@ -20,7 +20,8 @@
     "redo": "Redo",
     "toggle_sidebar": "Toggle Left Sidebar",
     "toggle_bottom": "Toggle Bottom Panel",
-    "toggle_ax": "Toggle AX Panel"
+    "toggle_ax": "Toggle AX Panel",
+    "toggle_minimap": "Show Minimap"
   },
   "topbar": {
     "workspace": "Workspace",

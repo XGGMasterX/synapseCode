@@ -20,7 +20,8 @@
     "redo": "Retablir",
     "toggle_sidebar": "Afficher le Panneau Gauche",
     "toggle_bottom": "Afficher le Panneau Inferieur",
-    "toggle_ax": "Afficher le Panneau AX"
+    "toggle_ax": "Afficher le Panneau AX",
+    "toggle_minimap": "Afficher la Minimap"
   },
   "topbar": {
     "workspace": "Projet",

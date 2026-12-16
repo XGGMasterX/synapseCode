@@ -20,6 +20,7 @@ public:
     void setText(const std::string& content);
     std::string text() const;
     void setTabSize(int tabSize) noexcept;
+    void setShowMinimap(bool show) noexcept;
     void jumpToLine(std::size_t oneBasedLine);
 
     bool render(const char* id, const std::string& languageId, const ImVec2& size);
@@ -37,6 +38,12 @@ private:
         }
     };
 
+    struct MinimapSpan {
+        float xStart{0.0f};
+        float width{0.0f};
+        core::syntax::TokenKind kind{core::syntax::TokenKind::Plain};
+    };
+
     bool hasSelection() const noexcept;
     void orderedSelection(Coord& start, Coord& end) const noexcept;
     void clearSelection() noexcept;
@@ -50,6 +57,14 @@ private:
         float charWidth,
         float lineHeight) const;
     ImVec4 colorForToken(core::syntax::TokenKind kind) const;
+    void rebuildMinimapCache(const std::string& languageId);
+    void renderMinimap(
+        const char* id,
+        const ImVec2& size,
+        float scrollY,
+        float maxScrollY,
+        float lineHeight,
+        float editorWinH);
 
     const core::syntax::SyntaxTokenizerRegistry& tokenizers_;
     const theme::ThemeEngine& theme_;
@@ -57,10 +72,16 @@ private:
     Coord cursor_{0, 0};
     Coord selAnchor_{0, 0};
     int tabSize_{4};
+    bool showMinimap_{true};
     bool focused_{false};
     bool ensureCursorVisible_{false};
     bool selectingWithMouse_{false};
+    bool draggingMinimap_{false};
+    float pendingScrollY_{-1.0f};
     double lastInteractionTime_{0.0};
+    bool minimapDirty_{true};
+    std::string minimapLanguage_;
+    std::vector<std::vector<MinimapSpan>> minimapSpans_;
 };
 
 }

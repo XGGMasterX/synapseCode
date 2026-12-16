@@ -20,7 +20,8 @@
     "redo": "Rehacer",
     "toggle_sidebar": "Mostrar Panel Izquierdo",
     "toggle_bottom": "Mostrar Panel Inferior",
-    "toggle_ax": "Mostrar Panel AX"
+    "toggle_ax": "Mostrar Panel AX",
+    "toggle_minimap": "Mostrar Minimapa"
   },
   "topbar": {
     "workspace": "Proyecto",
