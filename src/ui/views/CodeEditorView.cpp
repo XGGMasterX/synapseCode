@@ -56,18 +56,28 @@ CodeEditorView::CodeEditorView(
 void CodeEditorView::openGitDiff(
     const std::string& relativePath,
     const std::filesystem::path& absolutePath,
-    core::git::GitFileState state) {
+    core::git::GitFileState state,
+    std::size_t focusOneBasedLine) {
     gitDiffRelPath_ = relativePath;
     gitDiffAbsPath_ = absolutePath;
     gitDiffState_ = state;
     gitDiffOpen_ = true;
     gitDiffDirty_ = true;
+    gitDiffPendingScrollLine_ = focusOneBasedLine;
+    gitDiffLastTopNewLine_ = focusOneBasedLine;
     recomputeGitDiff();
 }
 
 void CodeEditorView::closeGitDiff() {
+    if (gitDiffOpen_ && gitDiffLastTopNewLine_ > 0) {
+        const auto* active = editor_.activeDocument();
+        if (active != nullptr && active->path() == gitDiffAbsPath_) {
+            codeWidget_.scrollToTopLine(gitDiffLastTopNewLine_);
+        }
+    }
     gitDiffOpen_ = false;
     gitDiffDirty_ = false;
+    gitDiffPendingScrollLine_ = 0;
 }
 
 void CodeEditorView::invalidateGitDiff() {
@@ -209,23 +219,50 @@ void CodeEditorView::renderGitDiffViewer() {
             ImGuiWindowFlags_HorizontalScrollbar)) {
         const float charWidth = ImGui::CalcTextSize("M").x;
         const float lineHeight = ImGui::GetTextLineHeight() + 4.0f;
+        const float hBarH = 22.0f;
         const float gutterW = charWidth * 10.5f + 16.0f;
         const float canvasW = std::max(ImGui::GetWindowWidth(), 400.0f);
         const std::string langId = core::editor::Document::detectLanguageId(gitDiffAbsPath_);
         const auto& tokenizer = tokenizers_.resolve(langId);
+
+        if (gitDiffPendingScrollLine_ > 0 && !gitDiffDoc_.lines.empty()) {
+            float targetY = 0.0f;
+            float accumY = 0.0f;
+            int scanHunk = -1;
+            bool foundTarget = false;
+            for (const auto& line : gitDiffDoc_.lines) {
+                if (line.hunkIndex >= 0 && line.hunkIndex != scanHunk) {
+                    scanHunk = line.hunkIndex;
+                    accumY += hBarH;
+                }
+                if (line.newLineNumber >= gitDiffPendingScrollLine_) {
+                    targetY = accumY;
+                    foundTarget = true;
+                    break;
+                }
+                accumY += lineHeight;
+            }
+            if (!foundTarget) {
+                targetY = std::max(0.0f, accumY - lineHeight);
+            }
+            ImGui::SetScrollY(targetY);
+            gitDiffPendingScrollLine_ = 0;
+        }
 
         if (gitDiffDoc_.lines.empty()) {
             ImGui::SetCursorPos(ImVec2(14.0f, 12.0f));
             ImGui::TextColored(p.textMuted, "%s", i18n_.translate("git.no_diff_changes").c_str());
         }
 
+        const float currentScrollY = ImGui::GetScrollY();
+        float rowOffsetY = 0.0f;
+        bool capturedTopLine = false;
         int lastHunk = -1;
         for (std::size_t i = 0; i < gitDiffDoc_.lines.size(); ++i) {
             const auto& line = gitDiffDoc_.lines[i];
             if (line.hunkIndex >= 0 && line.hunkIndex != lastHunk) {
                 lastHunk = line.hunkIndex;
                 const ImVec2 hPos = ImGui::GetCursorScreenPos();
-                const float hBarH = 22.0f;
                 ImDrawList* draw = ImGui::GetWindowDrawList();
                 draw->AddRectFilled(hPos, ImVec2(hPos.x + canvasW, hPos.y + hBarH), ImGui::GetColorU32(p.headerBg));
                 draw->AddLine(ImVec2(hPos.x, hPos.y), ImVec2(hPos.x + canvasW, hPos.y), ImGui::GetColorU32(p.borderSubtle));
@@ -233,7 +270,13 @@ void CodeEditorView::renderGitDiffViewer() {
                 const std::string hLbl = i18n_.translate("review.hunk") + " #" + std::to_string(line.hunkIndex + 1);
                 draw->AddText(ImVec2(hPos.x + 12.0f, hPos.y + 3.0f), ImGui::GetColorU32(p.textSecondary), hLbl.c_str());
                 ImGui::Dummy(ImVec2(canvasW, hBarH));
+                rowOffsetY += hBarH;
             }
+            if (!capturedTopLine && rowOffsetY + lineHeight >= currentScrollY && line.newLineNumber > 0) {
+                gitDiffLastTopNewLine_ = line.newLineNumber;
+                capturedTopLine = true;
+            }
+            rowOffsetY += lineHeight;
 
             const ImVec2 rowPos = ImGui::GetCursorScreenPos();
             const float rowW = std::max(canvasW, gutterW + static_cast<float>(line.text.size()) * charWidth + 48.0f);
@@ -708,7 +751,7 @@ void CodeEditorView::render(const ImVec2& size) {
                     const auto rel = std::filesystem::relative(
                         activeDoc->path(), gitService_->summary().repoRoot, ec);
                     const std::string relStr = ec ? activeDoc->path().filename().string() : rel.generic_string();
-                    openGitDiff(relStr, activeDoc->path(), gitState);
+                    openGitDiff(relStr, activeDoc->path(), gitState, codeWidget_.firstVisibleLine());
                 }
             }
         }

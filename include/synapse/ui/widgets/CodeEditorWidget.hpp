@@ -25,10 +25,12 @@ public:
     void setShowMinimap(bool show) noexcept;
     void setGitBaseContent(std::optional<std::string> headContent, bool markAllAdded = false);
     void jumpToLine(std::size_t oneBasedLine);
+    void scrollToTopLine(std::size_t oneBasedLine);
 
     bool render(const char* id, const std::string& languageId, const ImVec2& size);
 
     core::editor::CursorPosition cursorPosition() const noexcept;
+    std::size_t firstVisibleLine() const noexcept;
 
 private:
     struct Coord {
@@ -83,6 +85,8 @@ private:
     bool selectingWithMouse_{false};
     bool draggingMinimap_{false};
     float pendingScrollY_{-1.0f};
+    std::optional<std::size_t> pendingScrollTopLine_;
+    std::size_t lastFirstVisibleLine_{0};
     double lastInteractionTime_{0.0};
     bool minimapDirty_{true};
     std::string minimapLanguage_;

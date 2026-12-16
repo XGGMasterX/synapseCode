@@ -38,7 +38,8 @@ public:
     void openGitDiff(
         const std::string& relativePath,
         const std::filesystem::path& absolutePath,
-        core::git::GitFileState state);
+        core::git::GitFileState state,
+        std::size_t focusOneBasedLine = 0);
     void closeGitDiff();
     void invalidateGitDiff();
 
@@ -79,6 +80,8 @@ private:
     core::diff::LineDiffDocument gitDiffDoc_;
     std::size_t gitDiffAdded_{0};
     std::size_t gitDiffRemoved_{0};
+    std::size_t gitDiffPendingScrollLine_{0};
+    std::size_t gitDiffLastTopNewLine_{0};
 };
 
 }

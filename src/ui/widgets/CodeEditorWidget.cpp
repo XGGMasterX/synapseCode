@@ -196,8 +196,22 @@ void CodeEditorWidget::jumpToLine(std::size_t oneBasedLine) {
     ensureCursorVisible_ = true;
 }
 
+void CodeEditorWidget::scrollToTopLine(std::size_t oneBasedLine) {
+    if (lines_.empty()) {
+        return;
+    }
+    const std::size_t idx = oneBasedLine > 0
+                                ? std::min(oneBasedLine - 1, lines_.size() - 1)
+                                : 0;
+    pendingScrollTopLine_ = idx;
+}
+
 core::editor::CursorPosition CodeEditorWidget::cursorPosition() const noexcept {
     return core::editor::CursorPosition{cursor_.line + 1, cursor_.col + 1};
+}
+
+std::size_t CodeEditorWidget::firstVisibleLine() const noexcept {
+    return lastFirstVisibleLine_ + 1;
 }
 
 bool CodeEditorWidget::hasSelection() const noexcept {
@@ -588,6 +602,10 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
         }
         const float charWidth = ImGui::CalcTextSize("M").x;
         const float lineHeight = ImGui::GetTextLineHeight() + 4.0f;
+        if (pendingScrollTopLine_.has_value()) {
+            ImGui::SetScrollY(static_cast<float>(*pendingScrollTopLine_) * lineHeight);
+            pendingScrollTopLine_.reset();
+        }
         const int digitCount = std::max(3, static_cast<int>(std::to_string(lines_.size()).size()));
         const float gutterWidth = static_cast<float>(digitCount + 2) * charWidth + 14.0f;
         const float textPadLeft = 10.0f;
@@ -850,6 +868,7 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
         const float gutterRight = gutterLeft + gutterWidth;
 
         const std::size_t firstLine = static_cast<std::size_t>(std::max(0.0f, scrollY / lineHeight));
+        lastFirstVisibleLine_ = lines_.empty() ? 0 : std::min(firstLine, lines_.size() - 1);
         const std::size_t visibleCount = static_cast<std::size_t>(winH / lineHeight) + 2;
         const std::size_t lastLine = std::min(lines_.size(), firstLine + visibleCount);
 
