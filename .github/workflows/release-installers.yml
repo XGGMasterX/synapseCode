@@ -123,10 +123,21 @@ jobs:
         with:
           arch: x64
 
+      - name: Install NSIS for Windows installer packaging
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+          }
+          if (Test-Path "C:\Program Files (x86)\NSIS") {
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
       - name: Build Windows installers (NSIS setup .exe and portable .zip)
         shell: pwsh
         run: |
           .\scripts\build-installers.ps1 -Version "${{ needs.prepare.outputs.version }}" -Jobs 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Smoke-test Windows CLI binary
         shell: pwsh

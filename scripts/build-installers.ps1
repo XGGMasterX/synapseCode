@@ -18,6 +18,11 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
+$NsisDir = "C:\Program Files (x86)\NSIS"
+if ((Test-Path $NsisDir) -and ($env:PATH -notlike "*$NsisDir*")) {
+    $env:PATH = "$NsisDir;$env:PATH"
+}
+
 cmake -S $RootDir -B $BuildDir -G Ninja `
     -DCMAKE_BUILD_TYPE=Release `
     -DSYNAPSE_BUILD_TESTS=OFF `
