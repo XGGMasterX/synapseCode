@@ -39,6 +39,7 @@ mkdir -p "${STAGE_DIR}/${BUNDLE_NAME}/bin" \
          "${STAGE_DIR}/${BUNDLE_NAME}/share/icons/hicolor/scalable/apps"
 
 cp "${BUILD_DIR}/synapsecode" "${BUILD_DIR}/synapse-cli" "${STAGE_DIR}/${BUNDLE_NAME}/bin/"
+cp "${BUILD_DIR}/VERSION" "${STAGE_DIR}/${BUNDLE_NAME}/share/synapsecode/VERSION"
 cp -a "${ROOT_DIR}/resources/." "${STAGE_DIR}/${BUNDLE_NAME}/share/synapsecode/resources/"
 cp "${ROOT_DIR}/packaging/linux/synapsecode.desktop" "${STAGE_DIR}/${BUNDLE_NAME}/share/applications/"
 cp "${ROOT_DIR}/packaging/assets/synapsecode.svg" "${STAGE_DIR}/${BUNDLE_NAME}/share/icons/hicolor/scalable/apps/"
