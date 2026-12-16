@@ -1,0 +1,4 @@
+ReadRegStr $R0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\SynapseCode" "DisplayVersion"
+StrCmp $R0 "" synapse_fresh_install
+  DetailPrint "Detected SynapseCode $R0. Updating in-place to @SYNAPSE_PACKAGE_VERSION@..."
+synapse_fresh_install:

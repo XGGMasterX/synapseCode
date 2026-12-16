@@ -75,8 +75,12 @@ if(WIN32)
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL OFF)
     set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/XGGMasterX/synapseCode")
     set(CPACK_NSIS_HELP_LINK "https://github.com/XGGMasterX/synapseCode")
-    set(CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS
-        "ReadRegStr $R0 SHCTX \"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SynapseCode\" \"DisplayVersion\"\n  StrCmp $R0 \"\" synapse_fresh_install\n    DetailPrint \"Detected SynapseCode $R0. Updating in-place to ${SYNAPSE_PACKAGE_VERSION}...\"\n  synapse_fresh_install:")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/update_check.nsh.in"
+        "${CMAKE_BINARY_DIR}/update_check.nsh"
+        @ONLY
+    )
+    set(CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS "!include '${CMAKE_BINARY_DIR}/update_check.nsh'")
 else()
     set(CPACK_GENERATOR "DEB;STGZ")
     set(CPACK_PACKAGE_FILE_NAME "SynapseCode-${SYNAPSE_PACKAGE_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
