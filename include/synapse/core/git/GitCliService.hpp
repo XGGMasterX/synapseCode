@@ -13,6 +13,8 @@ public:
         events::IEventBus* eventBus = nullptr);
 
     GitRepoSummary refresh(const std::filesystem::path& workspaceRoot) override;
+    GitRepoSummary computeSummary(const std::filesystem::path& workspaceRoot) const override;
+    bool applySummary(GitRepoSummary nextSummary) override;
     const GitRepoSummary& summary() const noexcept override;
     GitFileState fileState(const std::filesystem::path& absolutePath) const override;
     GitFileState directoryState(const std::filesystem::path& absoluteDirPath) const override;
@@ -21,6 +23,9 @@ public:
         const std::filesystem::path& workspaceRoot,
         const std::string& relativePath,
         bool staged = false) const override;
+    std::optional<std::string> fileContentAtHead(
+        const std::filesystem::path& workspaceRoot,
+        const std::string& relativePath) const override;
     GitActionResult stageFile(const std::filesystem::path& workspaceRoot, const std::string& relativePath) override;
     GitActionResult unstageFile(const std::filesystem::path& workspaceRoot, const std::string& relativePath) override;
     GitActionResult stageAll(const std::filesystem::path& workspaceRoot) override;

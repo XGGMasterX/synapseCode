@@ -27,6 +27,7 @@ public:
 
     bool openFile(const std::filesystem::path& path);
     bool reloadFile(const std::filesystem::path& path);
+    bool reloadUnmodifiedOpenFiles();
     bool saveActive();
     bool saveFile(const std::filesystem::path& path);
     void closeTab(std::size_t index);

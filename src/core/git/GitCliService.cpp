@@ -178,17 +178,17 @@ GitRepoSummary GitCliService::parsePorcelainOutput(
     return summary;
 }
 
-GitRepoSummary GitCliService::refresh(const std::filesystem::path& workspaceRoot) {
-    summary_ = GitRepoSummary{};
+GitRepoSummary GitCliService::computeSummary(const std::filesystem::path& workspaceRoot) const {
+    GitRepoSummary result;
     if (workspaceRoot.empty()) {
-        return summary_;
+        return result;
     }
 
     const auto topLevel = processRunner_.run(
         {"git", "rev-parse", "--show-toplevel"},
         workspaceRoot);
     if (!topLevel.ok()) {
-        return summary_;
+        return result;
     }
 
     const std::filesystem::path repoRoot(trim(topLevel.stdOut));
@@ -196,18 +196,54 @@ GitRepoSummary GitCliService::refresh(const std::filesystem::path& workspaceRoot
         {"git", "status", "--porcelain=v1", "-b", "-uall"},
         repoRoot);
     if (!statusRes.ok()) {
-        return summary_;
+        return result;
     }
 
-    summary_ = parsePorcelainOutput(repoRoot, statusRes.stdOut);
+    result = parsePorcelainOutput(repoRoot, statusRes.stdOut);
 
     const auto remoteRes = processRunner_.run(
         {"git", "remote", "get-url", "origin"},
         repoRoot);
     if (remoteRes.ok()) {
-        summary_.remoteUrl = trim(remoteRes.stdOut);
+        result.remoteUrl = trim(remoteRes.stdOut);
+    }
+    return result;
+}
+
+bool GitCliService::applySummary(GitRepoSummary nextSummary) {
+    bool changed =
+        summary_.isRepo != nextSummary.isRepo ||
+        summary_.repoRoot != nextSummary.repoRoot ||
+        summary_.branch != nextSummary.branch ||
+        summary_.remoteUrl != nextSummary.remoteUrl ||
+        summary_.ahead != nextSummary.ahead ||
+        summary_.behind != nextSummary.behind ||
+        summary_.files.size() != nextSummary.files.size();
+
+    if (!changed) {
+        for (std::size_t i = 0; i < summary_.files.size(); ++i) {
+            const auto& a = summary_.files[i];
+            const auto& b = nextSummary.files[i];
+            if (a.relativePath != b.relativePath ||
+                a.effectiveState != b.effectiveState ||
+                a.staged != b.staged ||
+                a.unstaged != b.unstaged) {
+                changed = true;
+                break;
+            }
+        }
     }
 
+    summary_ = std::move(nextSummary);
+    if (changed && eventBus_ != nullptr) {
+        eventBus_->publish(events::GitStatusUpdatedEvent{summary_.branch, summary_.files.size()});
+    }
+    return changed;
+}
+
+GitRepoSummary GitCliService::refresh(const std::filesystem::path& workspaceRoot) {
+    auto next = computeSummary(workspaceRoot);
+    summary_ = std::move(next);
     if (eventBus_ != nullptr) {
         eventBus_->publish(events::GitStatusUpdatedEvent{summary_.branch, summary_.files.size()});
     }
@@ -265,13 +301,37 @@ std::string GitCliService::fileDiff(
     const std::filesystem::path& workspaceRoot,
     const std::string& relativePath,
     bool staged) const {
+    const std::filesystem::path workDir =
+        (summary_.isRepo && !summary_.repoRoot.empty()) ? summary_.repoRoot : workspaceRoot;
     std::vector<std::string> args = {"git", "diff"};
     if (staged) {
         args.push_back("--cached");
+    } else {
+        args.push_back("HEAD");
     }
     args.push_back("--");
     args.push_back(relativePath);
-    const auto res = processRunner_.run(args, workspaceRoot);
+    auto res = processRunner_.run(args, workDir);
+    if (!res.ok() && !staged) {
+        res = processRunner_.run({"git", "diff", "--", relativePath}, workDir);
+    }
+    return res.stdOut;
+}
+
+std::optional<std::string> GitCliService::fileContentAtHead(
+    const std::filesystem::path& workspaceRoot,
+    const std::string& relativePath) const {
+    if (relativePath.empty()) {
+        return std::nullopt;
+    }
+    const std::filesystem::path workDir =
+        (summary_.isRepo && !summary_.repoRoot.empty()) ? summary_.repoRoot : workspaceRoot;
+    std::string normalized = relativePath;
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    const auto res = processRunner_.run({"git", "show", "HEAD:" + normalized}, workDir);
+    if (!res.ok()) {
+        return std::nullopt;
+    }
     return res.stdOut;
 }
 

@@ -56,7 +56,9 @@ void Win32DirectoryWatcher::syncWatchedDirectories(const std::vector<std::filesy
     constexpr DWORD kFilter =
         FILE_NOTIFY_CHANGE_FILE_NAME |
         FILE_NOTIFY_CHANGE_DIR_NAME |
-        FILE_NOTIFY_CHANGE_ATTRIBUTES;
+        FILE_NOTIFY_CHANGE_ATTRIBUTES |
+        FILE_NOTIFY_CHANGE_SIZE |
+        FILE_NOTIFY_CHANGE_LAST_WRITE;
 
     for (const auto& path : desired) {
         if (pathToHandle_.contains(path) || pathToHandle_.size() >= MAXIMUM_WAIT_OBJECTS) {

@@ -57,6 +57,22 @@ bool EditorService::reloadFile(const std::filesystem::path& path) {
     return true;
 }
 
+bool EditorService::reloadUnmodifiedOpenFiles() {
+    bool anyReloaded = false;
+    for (auto& tab : tabs_) {
+        if (tab.document->isDirty()) {
+            continue;
+        }
+        const auto diskContent = fileSystem_.readText(tab.document->path());
+        if (diskContent.has_value() && *diskContent != tab.document->content()) {
+            tab.document->setContent(*diskContent, false);
+            tab.history.clear();
+            anyReloaded = true;
+        }
+    }
+    return anyReloaded;
+}
+
 bool EditorService::saveActive() {
     if (!activeIndex_.has_value() || *activeIndex_ >= tabs_.size()) {
         return false;

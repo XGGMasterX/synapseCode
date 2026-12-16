@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -66,11 +67,14 @@ public:
     virtual ~IGitService() = default;
 
     virtual GitRepoSummary refresh(const std::filesystem::path& workspaceRoot) = 0;
+    virtual GitRepoSummary computeSummary(const std::filesystem::path& workspaceRoot) const = 0;
+    virtual bool applySummary(GitRepoSummary nextSummary) = 0;
     virtual const GitRepoSummary& summary() const noexcept = 0;
     virtual GitFileState fileState(const std::filesystem::path& absolutePath) const = 0;
     virtual GitFileState directoryState(const std::filesystem::path& absoluteDirPath) const = 0;
 
     virtual std::string fileDiff(const std::filesystem::path& workspaceRoot, const std::string& relativePath, bool staged = false) const = 0;
+    virtual std::optional<std::string> fileContentAtHead(const std::filesystem::path& workspaceRoot, const std::string& relativePath) const = 0;
     virtual GitActionResult stageFile(const std::filesystem::path& workspaceRoot, const std::string& relativePath) = 0;
     virtual GitActionResult unstageFile(const std::filesystem::path& workspaceRoot, const std::string& relativePath) = 0;
     virtual GitActionResult stageAll(const std::filesystem::path& workspaceRoot) = 0;

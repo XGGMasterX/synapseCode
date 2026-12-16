@@ -63,7 +63,7 @@ void InotifyDirectoryWatcher::syncWatchedDirectories(const std::vector<std::file
 
     constexpr uint32_t kMask =
         IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
-        IN_DELETE_SELF | IN_MOVE_SELF | IN_ATTRIB;
+        IN_DELETE_SELF | IN_MOVE_SELF | IN_ATTRIB | IN_CLOSE_WRITE | IN_MODIFY;
 
     for (const auto& path : desired) {
         if (pathToWatch_.contains(path)) {
