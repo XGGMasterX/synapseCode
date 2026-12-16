@@ -12,6 +12,18 @@ enum class DiffLineKind {
     Added
 };
 
+enum class LineChangeKind {
+    None,
+    Added,
+    Modified,
+    Deleted
+};
+
+struct LineChangeMarker {
+    LineChangeKind kind{LineChangeKind::None};
+    int hunkIndex{-1};
+};
+
 struct DiffLine {
     DiffLineKind kind{DiffLineKind::Context};
     std::string text;
@@ -40,6 +52,9 @@ class LineDiffEngine {
 public:
     static std::vector<std::string> splitLines(const std::string& text, bool& hadTrailingNewline);
     static LineDiffDocument compute(const std::string& originalText, const std::string& proposedText);
+    static std::vector<LineChangeMarker> computeGutterMarkers(
+        const LineDiffDocument& diff,
+        std::size_t newLineCount);
 };
 
 }

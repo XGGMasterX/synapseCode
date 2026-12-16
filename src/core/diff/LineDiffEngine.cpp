@@ -144,6 +144,59 @@ LineDiffDocument LineDiffEngine::compute(const std::string& originalText, const 
     return doc;
 }
 
+std::vector<LineChangeMarker> LineDiffEngine::computeGutterMarkers(
+    const LineDiffDocument& diff,
+    std::size_t newLineCount) {
+    std::vector<LineChangeMarker> markers(newLineCount);
+    if (newLineCount == 0) {
+        return markers;
+    }
+
+    for (std::size_t hIdx = 0; hIdx < diff.hunks.size(); ++hIdx) {
+        const auto& hunk = diff.hunks[hIdx];
+        bool hasRemoved = false;
+        bool hasAdded = false;
+        for (std::size_t i = hunk.startLineIndex; i < hunk.endLineIndex && i < diff.lines.size(); ++i) {
+            if (diff.lines[i].kind == DiffLineKind::Removed) {
+                hasRemoved = true;
+            } else if (diff.lines[i].kind == DiffLineKind::Added) {
+                hasAdded = true;
+            }
+        }
+
+        if (hasAdded) {
+            const LineChangeKind kind = hasRemoved ? LineChangeKind::Modified : LineChangeKind::Added;
+            for (std::size_t i = hunk.startLineIndex; i < hunk.endLineIndex && i < diff.lines.size(); ++i) {
+                const auto& line = diff.lines[i];
+                if (line.kind == DiffLineKind::Added && line.newLineNumber > 0) {
+                    const std::size_t zeroIdx = line.newLineNumber - 1;
+                    if (zeroIdx < markers.size()) {
+                        markers[zeroIdx] = LineChangeMarker{kind, static_cast<int>(hIdx)};
+                    }
+                }
+            }
+        } else if (hasRemoved) {
+            std::size_t anchorLine = 0;
+            bool foundAnchor = false;
+            for (std::size_t i = hunk.endLineIndex; i < diff.lines.size(); ++i) {
+                if (diff.lines[i].newLineNumber > 0) {
+                    anchorLine = diff.lines[i].newLineNumber - 1;
+                    foundAnchor = true;
+                    break;
+                }
+            }
+            if (!foundAnchor) {
+                anchorLine = newLineCount - 1;
+            }
+            if (anchorLine < markers.size() && markers[anchorLine].kind == LineChangeKind::None) {
+                markers[anchorLine] = LineChangeMarker{LineChangeKind::Deleted, static_cast<int>(hIdx)};
+            }
+        }
+    }
+
+    return markers;
+}
+
 std::string LineDiffDocument::buildResultText() const {
     std::ostringstream out;
     bool first = true;

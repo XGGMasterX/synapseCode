@@ -65,6 +65,7 @@ void CodeEditorWidget::setText(const std::string& content) {
     cursor_ = clampCoord(cursor_);
     selAnchor_ = clampCoord(selAnchor_);
     minimapDirty_ = true;
+    gitDiffDirty_ = true;
 }
 
 std::string CodeEditorWidget::text() const {
@@ -88,6 +89,99 @@ void CodeEditorWidget::setTabSize(int tabSize) noexcept {
 
 void CodeEditorWidget::setShowMinimap(bool show) noexcept {
     showMinimap_ = show;
+}
+
+void CodeEditorWidget::setGitBaseContent(std::optional<std::string> headContent, bool markAllAdded) {
+    if (gitBaseContent_ == headContent && gitMarkAllAdded_ == markAllAdded) {
+        return;
+    }
+    gitBaseContent_ = std::move(headContent);
+    gitMarkAllAdded_ = markAllAdded;
+    gitDiffDirty_ = true;
+    activePeekHunk_ = -1;
+}
+
+void CodeEditorWidget::rebuildGitDiffIfNeeded() {
+    if (!gitDiffDirty_) {
+        return;
+    }
+    gitDiffDirty_ = false;
+    gutterMarkers_.assign(lines_.size(), core::diff::LineChangeMarker{});
+    gitLiveDiff_ = core::diff::LineDiffDocument{};
+
+    if (gitMarkAllAdded_) {
+        gitLiveDiff_ = core::diff::LineDiffEngine::compute("", text());
+        gutterMarkers_ = core::diff::LineDiffEngine::computeGutterMarkers(gitLiveDiff_, lines_.size());
+    } else if (gitBaseContent_.has_value()) {
+        gitLiveDiff_ = core::diff::LineDiffEngine::compute(*gitBaseContent_, text());
+        gutterMarkers_ = core::diff::LineDiffEngine::computeGutterMarkers(gitLiveDiff_, lines_.size());
+    }
+
+    if (activePeekHunk_ >= static_cast<int>(gitLiveDiff_.hunks.size())) {
+        activePeekHunk_ = -1;
+    }
+}
+
+void CodeEditorWidget::renderPeekDiffPanel(float width) {
+    if (activePeekHunk_ < 0 || activePeekHunk_ >= static_cast<int>(gitLiveDiff_.hunks.size())) {
+        return;
+    }
+    const auto& p = theme_.palette();
+    const auto& hunk = gitLiveDiff_.hunks[static_cast<std::size_t>(activePeekHunk_)];
+
+    std::size_t removedCount = 0;
+    std::size_t addedCount = 0;
+    for (std::size_t i = hunk.startLineIndex; i < hunk.endLineIndex && i < gitLiveDiff_.lines.size(); ++i) {
+        if (gitLiveDiff_.lines[i].kind == core::diff::DiffLineKind::Removed) {
+            ++removedCount;
+        } else if (gitLiveDiff_.lines[i].kind == core::diff::DiffLineKind::Added) {
+            ++addedCount;
+        }
+    }
+
+    const float lineH = ImGui::GetTextLineHeight() + 3.0f;
+    const std::size_t count = (hunk.endLineIndex > hunk.startLineIndex) ? (hunk.endLineIndex - hunk.startLineIndex) : 1;
+    const float panelH = std::clamp(34.0f + static_cast<float>(count) * lineH, 72.0f, 210.0f);
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.headerBg);
+    ImGui::PushStyleColor(ImGuiCol_Border, p.borderStrong);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 5.0f));
+    if (ImGui::BeginChild(
+            "##InlineGitPeekDiff",
+            ImVec2(width, panelH),
+            ImGuiChildFlags_Borders,
+            ImGuiWindowFlags_HorizontalScrollbar)) {
+        ImGui::TextColored(p.textPrimary, "Change #%d", activePeekHunk_ + 1);
+        ImGui::SameLine(0.0f, 10.0f);
+        ImGui::TextColored(p.gitCreated, "+%zu", addedCount);
+        ImGui::SameLine(0.0f, 6.0f);
+        ImGui::TextColored(p.gitDeleted, "-%zu", removedCount);
+        ImGui::SameLine();
+        const float closeX = std::max(ImGui::GetCursorPosX() + 10.0f, ImGui::GetWindowWidth() - 62.0f);
+        ImGui::SetCursorPosX(closeX);
+        if (ImGui::SmallButton("x##ClosePeek") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            activePeekHunk_ = -1;
+        }
+        ImGui::Separator();
+
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float rowW = std::max(ImGui::GetContentRegionAvail().x, width - 20.0f);
+        for (std::size_t i = hunk.startLineIndex; i < hunk.endLineIndex && i < gitLiveDiff_.lines.size(); ++i) {
+            const auto& line = gitLiveDiff_.lines[i];
+            const ImVec2 rowPos = ImGui::GetCursorScreenPos();
+            const ImVec2 rowMax(rowPos.x + rowW, rowPos.y + lineH);
+            if (line.kind == core::diff::DiffLineKind::Removed) {
+                draw->AddRectFilled(rowPos, rowMax, ImGui::GetColorU32(p.diffRemovedBg));
+                ImGui::TextColored(p.gitDeleted, "- %4zu | %s", line.oldLineNumber, line.text.c_str());
+            } else if (line.kind == core::diff::DiffLineKind::Added) {
+                draw->AddRectFilled(rowPos, rowMax, ImGui::GetColorU32(p.diffAddedBg));
+                ImGui::TextColored(p.gitCreated, "+ %4zu | %s", line.newLineNumber, line.text.c_str());
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
 }
 
 void CodeEditorWidget::jumpToLine(std::size_t oneBasedLine) {
@@ -397,6 +491,18 @@ void CodeEditorWidget::renderMinimap(
                     ImVec2(pos.x + mapW, y + kBarH + 0.5f),
                     ImGui::GetColorU32(curBand));
             }
+            if (i < gutterMarkers_.size() && gutterMarkers_[i].kind != core::diff::LineChangeKind::None) {
+                ImVec4 mkCol = p.gitModified;
+                if (gutterMarkers_[i].kind == core::diff::LineChangeKind::Added) {
+                    mkCol = p.gitCreated;
+                } else if (gutterMarkers_[i].kind == core::diff::LineChangeKind::Deleted) {
+                    mkCol = p.gitDeleted;
+                }
+                draw->AddRectFilled(
+                    ImVec2(pos.x + 1.5f, y),
+                    ImVec2(pos.x + 4.5f, y + kBarH + 0.8f),
+                    ImGui::GetColorU32(mkCol));
+            }
             if (i < minimapSpans_.size()) {
                 for (const auto& sp : minimapSpans_[i]) {
                     const float x0 = pos.x + kLeftPad + sp.xStart;
@@ -439,9 +545,25 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
     const auto& p = theme_.palette();
     bool modified = false;
 
+    rebuildGitDiffIfNeeded();
+
+    float peekHeightUsed = 0.0f;
+    if (activePeekHunk_ >= 0 && activePeekHunk_ < static_cast<int>(gitLiveDiff_.hunks.size())) {
+        if (theme_.codeFont() != nullptr) {
+            ImGui::PushFont(theme_.codeFont());
+        }
+        const float beforeY = ImGui::GetCursorPosY();
+        renderPeekDiffPanel(size.x);
+        peekHeightUsed = std::max(0.0f, ImGui::GetCursorPosY() - beforeY);
+        if (theme_.codeFont() != nullptr) {
+            ImGui::PopFont();
+        }
+    }
+
+    const float remainingH = std::max(size.y - peekHeightUsed, 80.0f);
     const bool renderMinimapPane = showMinimap_ && size.x >= 360.0f;
     const float minimapWidth = renderMinimapPane ? 86.0f : 0.0f;
-    const ImVec2 editorSize(std::max(size.x - minimapWidth, 120.0f), size.y);
+    const ImVec2 editorSize(std::max(size.x - minimapWidth, 120.0f), remainingH);
 
     float capturedScrollY = 0.0f;
     float capturedMaxScrollY = 0.0f;
@@ -493,8 +615,34 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
         }
 
         ImGuiIO& io = ImGui::GetIO();
+        const float scrollXPre = ImGui::GetScrollX();
+        const float gutterRightPre = canvasOrigin.x + scrollXPre + gutterWidth;
+        const bool mouseOverGutter =
+            canvasHovered &&
+            io.MousePos.x >= (canvasOrigin.x + scrollXPre) &&
+            io.MousePos.x <= gutterRightPre + 2.0f;
+
+        if (mouseOverGutter) {
+            const float relY = std::max(0.0f, io.MousePos.y - textOrigin.y);
+            const std::size_t hoverLine = static_cast<std::size_t>(relY / lineHeight);
+            if (hoverLine < gutterMarkers_.size() &&
+                gutterMarkers_[hoverLine].kind != core::diff::LineChangeKind::None) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                ImGui::SetTooltip("Click to inspect Git change");
+            }
+        }
+
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            if (canvasHovered) {
+            if (mouseOverGutter) {
+                const float relY = std::max(0.0f, io.MousePos.y - textOrigin.y);
+                const std::size_t clickedLine = static_cast<std::size_t>(relY / lineHeight);
+                if (clickedLine < gutterMarkers_.size() &&
+                    gutterMarkers_[clickedLine].hunkIndex >= 0) {
+                    const int hIdx = gutterMarkers_[clickedLine].hunkIndex;
+                    activePeekHunk_ = (activePeekHunk_ == hIdx) ? -1 : hIdx;
+                    selectingWithMouse_ = false;
+                }
+            } else if (canvasHovered) {
                 focused_ = true;
                 lastInteractionTime_ = ImGui::GetTime();
                 const Coord clicked = screenPosToCoord(io.MousePos, textOrigin, charWidth, lineHeight);
@@ -782,9 +930,30 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
             std::snprintf(lineNumBuf, sizeof(lineNumBuf), "%zu", lineIdx + 1);
             const ImVec2 numSize = ImGui::CalcTextSize(lineNumBuf);
             draw->AddText(
-                ImVec2(gutterRight - numSize.x - 10.0f, rowY + 2.0f),
+                ImVec2(gutterRight - numSize.x - 12.0f, rowY + 2.0f),
                 ImGui::GetColorU32(lineIdx == cursor_.line ? p.textPrimary : p.textMuted),
                 lineNumBuf);
+
+            if (lineIdx < gutterMarkers_.size()) {
+                const auto& mk = gutterMarkers_[lineIdx];
+                if (mk.kind == core::diff::LineChangeKind::Added) {
+                    draw->AddRectFilled(
+                        ImVec2(gutterRight - 4.0f, rowY),
+                        ImVec2(gutterRight - 0.5f, rowY + lineHeight),
+                        ImGui::GetColorU32(p.gitCreated));
+                } else if (mk.kind == core::diff::LineChangeKind::Modified) {
+                    draw->AddRectFilled(
+                        ImVec2(gutterRight - 4.0f, rowY),
+                        ImVec2(gutterRight - 0.5f, rowY + lineHeight),
+                        ImGui::GetColorU32(p.gitModified));
+                } else if (mk.kind == core::diff::LineChangeKind::Deleted) {
+                    draw->AddTriangleFilled(
+                        ImVec2(gutterRight - 6.0f, rowY),
+                        ImVec2(gutterRight, rowY + 3.5f),
+                        ImVec2(gutterRight - 6.0f, rowY + 7.0f),
+                        ImGui::GetColorU32(p.gitDeleted));
+                }
+            }
         }
 
         capturedScrollY = ImGui::GetScrollY();
@@ -802,6 +971,7 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
 
     if (modified) {
         minimapDirty_ = true;
+        gitDiffDirty_ = true;
     }
 
     if (renderMinimapPane) {
@@ -811,7 +981,7 @@ bool CodeEditorWidget::render(const char* id, const std::string& languageId, con
         ImGui::SameLine(0.0f, 0.0f);
         renderMinimap(
             id,
-            ImVec2(minimapWidth, size.y),
+            ImVec2(minimapWidth, remainingH),
             capturedScrollY,
             capturedMaxScrollY,
             capturedLineHeight,

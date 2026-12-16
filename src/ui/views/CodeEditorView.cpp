@@ -71,8 +71,43 @@ void CodeEditorView::closeGitDiff() {
 }
 
 void CodeEditorView::invalidateGitDiff() {
+    gitBaseDirty_ = true;
     if (gitDiffOpen_) {
         gitDiffDirty_ = true;
+    }
+}
+
+void CodeEditorView::syncEditorGitBase(const core::editor::Document& doc) {
+    const std::string docPath = doc.path().generic_string();
+    if (!gitBaseDirty_ && syncedGitBasePath_ == docPath) {
+        return;
+    }
+    syncedGitBasePath_ = docPath;
+    gitBaseDirty_ = false;
+
+    if (gitService_ == nullptr || !gitService_->summary().isRepo) {
+        codeWidget_.setGitBaseContent(std::nullopt, false);
+        return;
+    }
+
+    const auto state = gitService_->fileState(doc.path());
+    if (state == core::git::GitFileState::Created) {
+        codeWidget_.setGitBaseContent(std::nullopt, true);
+        return;
+    }
+
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(doc.path(), gitService_->summary().repoRoot, ec);
+    if (ec || rel.empty() || rel.generic_string().rfind("..", 0) == 0) {
+        codeWidget_.setGitBaseContent(std::nullopt, false);
+        return;
+    }
+
+    const auto headContent = gitService_->fileContentAtHead(workspace_.rootPath(), rel.generic_string());
+    if (headContent.has_value()) {
+        codeWidget_.setGitBaseContent(*headContent, false);
+    } else {
+        codeWidget_.setGitBaseContent(std::nullopt, state == core::git::GitFileState::Created);
     }
 }
 
@@ -693,6 +728,7 @@ void CodeEditorView::render(const ImVec2& size) {
         syncedContent_ = activeDoc->content();
         codeWidget_.setText(syncedContent_);
     }
+    syncEditorGitBase(*activeDoc);
     codeWidget_.setTabSize(workspace_.config().tabSize);
 
     const ImVec2 editorAvail = ImGui::GetContentRegionAvail();

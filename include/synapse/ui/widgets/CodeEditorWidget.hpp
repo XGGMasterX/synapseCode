@@ -1,11 +1,13 @@
 #pragma once
 
+#include "synapse/core/diff/LineDiffEngine.hpp"
 #include "synapse/core/editor/Document.hpp"
 #include "synapse/core/syntax/SyntaxTokenizer.hpp"
 #include "synapse/ui/theme/ThemeEngine.hpp"
 
 #include <cstddef>
 #include <imgui.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,7 @@ public:
     std::string text() const;
     void setTabSize(int tabSize) noexcept;
     void setShowMinimap(bool show) noexcept;
+    void setGitBaseContent(std::optional<std::string> headContent, bool markAllAdded = false);
     void jumpToLine(std::size_t oneBasedLine);
 
     bool render(const char* id, const std::string& languageId, const ImVec2& size);
@@ -57,6 +60,8 @@ private:
         float charWidth,
         float lineHeight) const;
     ImVec4 colorForToken(core::syntax::TokenKind kind) const;
+    void rebuildGitDiffIfNeeded();
+    void renderPeekDiffPanel(float width);
     void rebuildMinimapCache(const std::string& languageId);
     void renderMinimap(
         const char* id,
@@ -82,6 +87,13 @@ private:
     bool minimapDirty_{true};
     std::string minimapLanguage_;
     std::vector<std::vector<MinimapSpan>> minimapSpans_;
+
+    std::optional<std::string> gitBaseContent_;
+    bool gitMarkAllAdded_{false};
+    bool gitDiffDirty_{false};
+    core::diff::LineDiffDocument gitLiveDiff_;
+    std::vector<core::diff::LineChangeMarker> gutterMarkers_;
+    int activePeekHunk_{-1};
 };
 
 }

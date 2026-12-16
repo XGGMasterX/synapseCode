@@ -49,6 +49,7 @@ private:
         const core::editor::Document& doc,
         const core::diff::PendingFileReview& review);
     void recomputeGitDiff();
+    void syncEditorGitBase(const core::editor::Document& doc);
     void renderGitDiffViewer();
 
     ImVec4 colorForToken(core::syntax::TokenKind kind) const;
@@ -67,6 +68,8 @@ private:
 
     std::string syncedPath_;
     std::string syncedContent_;
+    std::string syncedGitBasePath_;
+    bool gitBaseDirty_{true};
 
     bool gitDiffOpen_{false};
     bool gitDiffDirty_{false};
