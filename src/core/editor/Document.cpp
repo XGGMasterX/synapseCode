@@ -25,6 +25,11 @@ const std::filesystem::path& Document::path() const noexcept {
     return path_;
 }
 
+void Document::setPath(std::filesystem::path nextPath) {
+    path_ = std::move(nextPath);
+    languageId_ = detectLanguageId(path_);
+}
+
 std::string Document::displayName() const {
     if (path_.empty()) {
         return "untitled";

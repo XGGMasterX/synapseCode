@@ -31,6 +31,10 @@ public:
     bool saveFile(const std::filesystem::path& path);
     void closeTab(std::size_t index);
     void setActiveTab(std::size_t index);
+    void handlePathRenamed(
+        const std::filesystem::path& oldPath,
+        const std::filesystem::path& newPath);
+    void handlePathDeleted(const std::filesystem::path& deletedPath);
 
     bool applyEdit(const std::string& nextContent, const std::string& label = "edit");
     bool patchFile(

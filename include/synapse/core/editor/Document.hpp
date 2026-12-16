@@ -23,6 +23,7 @@ public:
     const std::string& languageId() const noexcept;
     bool isDirty() const noexcept;
 
+    void setPath(std::filesystem::path nextPath);
     void setContent(std::string content, bool markDirty = true);
     void markSaved() noexcept;
 

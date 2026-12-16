@@ -112,6 +112,44 @@ void EditorService::setActiveTab(std::size_t index) {
     }
 }
 
+void EditorService::handlePathRenamed(
+    const std::filesystem::path& oldPath,
+    const std::filesystem::path& newPath) {
+    std::error_code ec;
+    const auto normOld = std::filesystem::weakly_canonical(oldPath, ec);
+    const std::string oldStr = (ec ? oldPath : normOld).generic_string();
+    const std::string oldPrefix = oldStr + "/";
+
+    for (auto& tab : tabs_) {
+        std::error_code tabEc;
+        const auto normTab = std::filesystem::weakly_canonical(tab.document->path(), tabEc);
+        const std::string tabStr = (tabEc ? tab.document->path() : normTab).generic_string();
+        if (tabStr == oldStr || tab.document->path() == oldPath) {
+            tab.document->setPath(newPath);
+        } else if (tabStr.rfind(oldPrefix, 0) == 0) {
+            const std::string rel = tabStr.substr(oldPrefix.size());
+            tab.document->setPath(newPath / std::filesystem::path(rel));
+        }
+    }
+}
+
+void EditorService::handlePathDeleted(const std::filesystem::path& deletedPath) {
+    std::error_code ec;
+    const auto normDel = std::filesystem::weakly_canonical(deletedPath, ec);
+    const std::string delStr = (ec ? deletedPath : normDel).generic_string();
+    const std::string delPrefix = delStr + "/";
+
+    for (std::size_t i = tabs_.size(); i > 0; --i) {
+        const std::size_t idx = i - 1;
+        std::error_code tabEc;
+        const auto normTab = std::filesystem::weakly_canonical(tabs_[idx].document->path(), tabEc);
+        const std::string tabStr = (tabEc ? tabs_[idx].document->path() : normTab).generic_string();
+        if (tabStr == delStr || tabs_[idx].document->path() == deletedPath || tabStr.rfind(delPrefix, 0) == 0) {
+            closeTab(idx);
+        }
+    }
+}
+
 bool EditorService::applyEdit(const std::string& nextContent, const std::string& label) {
     if (!activeIndex_.has_value() || *activeIndex_ >= tabs_.size()) {
         return false;

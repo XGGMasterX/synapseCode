@@ -86,6 +86,45 @@ bool LocalFileSystem::createDirectories(const std::filesystem::path& path) const
     return std::filesystem::create_directories(path, ec);
 }
 
+bool LocalFileSystem::renameEntry(
+    const std::filesystem::path& from,
+    const std::filesystem::path& to) const {
+    if (from.empty() || to.empty() || from == to) {
+        return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::exists(from, ec) || ec) {
+        return false;
+    }
+    if (std::filesystem::exists(to, ec) && !ec) {
+        std::error_code eqEc;
+        const bool sameFile = std::filesystem::equivalent(from, to, eqEc);
+        if (eqEc || !sameFile) {
+            return false;
+        }
+    }
+    if (to.has_parent_path()) {
+        std::filesystem::create_directories(to.parent_path(), ec);
+        if (ec) {
+            return false;
+        }
+    }
+    std::filesystem::rename(from, to, ec);
+    return !ec;
+}
+
+bool LocalFileSystem::removeEntry(const std::filesystem::path& path) const {
+    if (path.empty()) {
+        return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec) || ec) {
+        return false;
+    }
+    const auto removed = std::filesystem::remove_all(path, ec);
+    return !ec && removed > 0;
+}
+
 bool LocalFileSystem::shouldIgnore(const std::string& entryName) const {
     if (ignoredNames_.contains(entryName)) {
         return true;

@@ -16,6 +16,10 @@ public:
     std::optional<std::string> readText(const std::filesystem::path& path) const override;
     bool writeText(const std::filesystem::path& path, const std::string& content) const override;
     bool createDirectories(const std::filesystem::path& path) const override;
+    bool renameEntry(
+        const std::filesystem::path& from,
+        const std::filesystem::path& to) const override;
+    bool removeEntry(const std::filesystem::path& path) const override;
     FileEntry listTree(const std::filesystem::path& root, std::size_t maxDepth = 8) const override;
     std::vector<FileEntry> listDirectory(
         const std::filesystem::path& dir,

@@ -26,6 +26,10 @@ public:
     virtual std::optional<std::string> readText(const std::filesystem::path& path) const = 0;
     virtual bool writeText(const std::filesystem::path& path, const std::string& content) const = 0;
     virtual bool createDirectories(const std::filesystem::path& path) const = 0;
+    virtual bool renameEntry(
+        const std::filesystem::path& from,
+        const std::filesystem::path& to) const = 0;
+    virtual bool removeEntry(const std::filesystem::path& path) const = 0;
     virtual FileEntry listTree(const std::filesystem::path& root, std::size_t maxDepth = 8) const = 0;
     virtual std::vector<FileEntry> listDirectory(
         const std::filesystem::path& dir,
