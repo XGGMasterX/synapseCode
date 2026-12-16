@@ -78,7 +78,7 @@ void SourceControlView::render(const ImVec2& size) {
     const auto& gitSum = gitService_.summary();
     boxes_.boxHeaderBar(
         i18n_.translate("git.title"),
-        gitSum.isRepo ? gitSum.branch : i18n_.translate("git.not_repo"));
+        gitSum.isRepo ? "" : i18n_.translate("git.not_repo"));
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
     if (ImGui::BeginChild("##SourceControlScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None)) {
@@ -88,9 +88,6 @@ void SourceControlView::render(const ImVec2& size) {
             if (boxes_.beginSubBox("##GitHubBox")) {
                 if (authState_.authenticated) {
                     boxes_.boxKeyValueRow(i18n_.translate("github.account"), authState_.username);
-                    if (repoInfo_.available) {
-                        boxes_.boxKeyValueRow(i18n_.translate("github.repo"), repoInfo_.nameWithOwner);
-                    }
                     ImGui::Spacing();
                     const float btnW = std::max((ImGui::GetContentRegionAvail().x - 12.0f) * 0.25f, 44.0f);
                     if (boxes_.boxButton(i18n_.translate("git.fetch") + "##GhFetch", ImVec2(btnW, 22.0f))) {

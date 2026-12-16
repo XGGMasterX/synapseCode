@@ -5,6 +5,45 @@
 
 namespace synapse::ui::widgets {
 
+namespace {
+
+std::string truncateTextToWidth(const std::string& text, float maxWidth, bool* truncated = nullptr) {
+    if (truncated != nullptr) {
+        *truncated = false;
+    }
+    if (text.empty() || maxWidth <= 0.0f) {
+        if (truncated != nullptr && !text.empty()) {
+            *truncated = true;
+        }
+        return {};
+    }
+    if (ImGui::CalcTextSize(text.c_str()).x <= maxWidth) {
+        return text;
+    }
+    if (truncated != nullptr) {
+        *truncated = true;
+    }
+    const std::string ellipsis = "...";
+    const float ellipsisW = ImGui::CalcTextSize(ellipsis.c_str()).x;
+    if (ellipsisW >= maxWidth) {
+        return {};
+    }
+    std::size_t low = 0;
+    std::size_t high = text.size();
+    while (low < high) {
+        const std::size_t mid = (low + high + 1) / 2;
+        const std::string candidate = text.substr(0, mid) + ellipsis;
+        if (ImGui::CalcTextSize(candidate.c_str()).x <= maxWidth) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    return low == 0 ? ellipsis : (text.substr(0, low) + ellipsis);
+}
+
+}
+
 BoxWidgets::BoxWidgets(const theme::ThemeEngine& theme)
     : theme_(theme) {}
 
@@ -85,17 +124,33 @@ void BoxWidgets::boxHeaderBar(const std::string& title, const std::string& right
         ImGui::GetColorU32(p.borderSubtle));
 
     const float textY = pos.y + (height - ImGui::GetTextLineHeight()) * 0.5f;
-    draw->AddText(ImVec2(pos.x + 10.0f, textY), ImGui::GetColorU32(p.textSecondary), title.c_str());
+    const float maxTitleW = std::max(availW - 20.0f, 16.0f);
+    const std::string visibleTitle = truncateTextToWidth(title, maxTitleW);
+    const ImVec2 titleSize = ImGui::CalcTextSize(visibleTitle.c_str());
+    draw->AddText(ImVec2(pos.x + 10.0f, textY), ImGui::GetColorU32(p.textSecondary), visibleTitle.c_str());
 
+    bool metaTruncated = false;
     if (!rightMeta.empty()) {
-        const ImVec2 metaSize = ImGui::CalcTextSize(rightMeta.c_str());
-        draw->AddText(
-            ImVec2(pos.x + availW - metaSize.x - 10.0f, textY),
-            ImGui::GetColorU32(p.textMuted),
-            rightMeta.c_str());
+        const float minMetaX = pos.x + 10.0f + titleSize.x + 12.0f;
+        const float maxMetaW = (pos.x + availW - 10.0f) - minMetaX;
+        if (maxMetaW > 18.0f) {
+            const std::string visibleMeta = truncateTextToWidth(rightMeta, maxMetaW, &metaTruncated);
+            if (!visibleMeta.empty()) {
+                const ImVec2 metaSize = ImGui::CalcTextSize(visibleMeta.c_str());
+                draw->AddText(
+                    ImVec2(pos.x + availW - metaSize.x - 10.0f, textY),
+                    ImGui::GetColorU32(p.textMuted),
+                    visibleMeta.c_str());
+            }
+        } else {
+            metaTruncated = true;
+        }
     }
 
     ImGui::Dummy(ImVec2(availW, height));
+    if (metaTruncated && ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", rightMeta.c_str());
+    }
 }
 
 bool BoxWidgets::boxCollapsibleSection(const std::string& id, const std::string& title, bool& open) const {
@@ -553,15 +608,31 @@ void BoxWidgets::boxKeyValueRow(const std::string& key, const std::string& value
         ImGui::GetColorU32(p.borderSubtle));
 
     const float textY = pos.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
-    draw->AddText(ImVec2(pos.x + 6.0f, textY), ImGui::GetColorU32(p.textMuted), key.c_str());
+    const float maxKeyW = std::max(availW * 0.55f, 36.0f);
+    const std::string visibleKey = truncateTextToWidth(key, maxKeyW);
+    const ImVec2 keySize = ImGui::CalcTextSize(visibleKey.c_str());
+    draw->AddText(ImVec2(pos.x + 6.0f, textY), ImGui::GetColorU32(p.textMuted), visibleKey.c_str());
 
-    const ImVec2 valSize = ImGui::CalcTextSize(value.c_str());
-    draw->AddText(
-        ImVec2(maxPos.x - valSize.x - 6.0f, textY),
-        ImGui::GetColorU32(p.textPrimary),
-        value.c_str());
+    const float minValX = pos.x + 6.0f + keySize.x + 10.0f;
+    const float maxValW = (maxPos.x - 6.0f) - minValX;
+    bool valTruncated = false;
+    if (maxValW > 14.0f) {
+        const std::string visibleVal = truncateTextToWidth(value, maxValW, &valTruncated);
+        if (!visibleVal.empty()) {
+            const ImVec2 valSize = ImGui::CalcTextSize(visibleVal.c_str());
+            draw->AddText(
+                ImVec2(maxPos.x - valSize.x - 6.0f, textY),
+                ImGui::GetColorU32(p.textPrimary),
+                visibleVal.c_str());
+        }
+    } else if (!value.empty()) {
+        valTruncated = true;
+    }
 
     ImGui::Dummy(ImVec2(availW, rowH));
+    if (valTruncated && ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", value.c_str());
+    }
 }
 
 bool BoxWidgets::statusSegment(

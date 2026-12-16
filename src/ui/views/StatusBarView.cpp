@@ -5,6 +5,42 @@
 
 namespace synapse::ui::views {
 
+namespace {
+
+std::string formatRepositoryLabel(const core::git::GitRepoSummary& gitSum) {
+    std::string url = gitSum.remoteUrl;
+    while (!url.empty() && (url.back() == '/' || url.back() == '\r' || url.back() == '\n')) {
+        url.pop_back();
+    }
+    if (url.size() >= 4 && url.compare(url.size() - 4, 4, ".git") == 0) {
+        url.erase(url.size() - 4);
+    }
+    if (!url.empty()) {
+        std::string pathPart;
+        const std::size_t schemePos = url.find("://");
+        if (schemePos != std::string::npos) {
+            const std::size_t slashPos = url.find('/', schemePos + 3);
+            if (slashPos != std::string::npos) {
+                pathPart = url.substr(slashPos + 1);
+            }
+        } else {
+            const std::size_t colonPos = url.find(':');
+            if (colonPos != std::string::npos) {
+                pathPart = url.substr(colonPos + 1);
+            }
+        }
+        if (!pathPart.empty()) {
+            return pathPart;
+        }
+    }
+    if (!gitSum.repoRoot.empty()) {
+        return gitSum.repoRoot.filename().string();
+    }
+    return {};
+}
+
+}
+
 StatusBarView::StatusBarView(
     core::i18n::ILocalizationService& i18n,
     core::project::WorkspaceService& workspace,
@@ -45,16 +81,23 @@ void StatusBarView::render(
         const auto& gitSum = gitService_.summary();
         const auto* activeDoc = editor_.activeDocument();
 
-        if (gitSum.isRepo && !gitSum.branch.empty()) {
-            std::string branchText = gitSum.branch;
-            if (gitSum.ahead > 0) {
-                branchText += " +" + std::to_string(gitSum.ahead);
+        if (gitSum.isRepo) {
+            const std::string repoLabel = formatRepositoryLabel(gitSum);
+            if (!repoLabel.empty()) {
+                boxes_.statusSegment("##StRepo", repoLabel, false, false);
+                ImGui::SameLine(0.0f, 0.0f);
             }
-            if (gitSum.behind > 0) {
-                branchText += " -" + std::to_string(gitSum.behind);
+            if (!gitSum.branch.empty()) {
+                std::string branchText = gitSum.branch;
+                if (gitSum.ahead > 0) {
+                    branchText += " +" + std::to_string(gitSum.ahead);
+                }
+                if (gitSum.behind > 0) {
+                    branchText += " -" + std::to_string(gitSum.behind);
+                }
+                boxes_.statusSegment("##StBranch", branchText, false, true);
+                ImGui::SameLine(0.0f, 0.0f);
             }
-            boxes_.statusSegment("##StBranch", branchText, false, true);
-            ImGui::SameLine(0.0f, 0.0f);
         }
 
         const std::string projectSummary =
