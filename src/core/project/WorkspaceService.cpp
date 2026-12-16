@@ -15,6 +15,45 @@ bool isIgnoredDiscoveryDir(const std::string& name) {
     return kIgnored.contains(name) || name.rfind("cmake-build-", 0) == 0;
 }
 
+std::string toLowerCopy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+bool isTestLikeName(const std::string& name) {
+    const std::string lower = toLowerCopy(name);
+    return lower.find("test") != std::string::npos ||
+           lower.find("bench") != std::string::npos ||
+           lower.find("mock") != std::string::npos;
+}
+
+bool isRunnableKind(const std::string& kind) {
+    return kind == "executable" || kind == "gradle_application" || kind == "spring_boot";
+}
+
+std::string chooseDefaultTarget(const ProjectMetadata& meta) {
+    if (meta.targets.empty()) {
+        return {};
+    }
+    for (const auto& t : meta.targets) {
+        if (isRunnableKind(t.kind) && t.name == meta.projectName) {
+            return t.name;
+        }
+    }
+    for (const auto& t : meta.targets) {
+        if (isRunnableKind(t.kind) && !isTestLikeName(t.name)) {
+            return t.name;
+        }
+    }
+    for (const auto& t : meta.targets) {
+        if (isRunnableKind(t.kind)) {
+            return t.name;
+        }
+    }
+    return meta.targets.front().name;
+}
+
 }
 
 WorkspaceService::WorkspaceService(
@@ -160,7 +199,7 @@ bool WorkspaceService::refresh() {
     fileTree_ = fileSystem_.listTree(rootPath_, 6);
 
     if (config_.activeTarget.empty() && !metadata_.targets.empty()) {
-        config_.activeTarget = metadata_.targets.front().name;
+        config_.activeTarget = chooseDefaultTarget(metadata_);
     }
     if (eventBus_ != nullptr) {
         eventBus_->publish(events::WorkspaceLoadedEvent{rootPath_, metadata_.projectName});

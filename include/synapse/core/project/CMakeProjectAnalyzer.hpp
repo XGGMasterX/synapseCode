@@ -3,6 +3,9 @@
 #include "synapse/core/filesystem/IFileSystem.hpp"
 #include "synapse/core/project/IProjectAnalyzer.hpp"
 
+#include <string>
+#include <unordered_map>
+
 namespace synapse::core::project {
 
 class CMakeProjectAnalyzer final : public IProjectAnalyzer {
@@ -17,7 +20,8 @@ private:
     void parseCMakeFile(
         const std::filesystem::path& rootPath,
         const std::filesystem::path& filePath,
-        ProjectMetadata& metadata) const;
+        ProjectMetadata& metadata,
+        std::unordered_map<std::string, std::string>& variables) const;
 
     void parsePresets(const std::filesystem::path& rootPath, ProjectMetadata& metadata) const;
 
