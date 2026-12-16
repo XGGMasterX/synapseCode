@@ -27,7 +27,8 @@ MainMenuView::MainMenuView(
     core::theme::IThemeService& themeService,
     core::plugins::PluginManager& pluginManager,
     const widgets::BoxWidgets& boxes,
-    const theme::ThemeEngine& theme)
+    const theme::ThemeEngine& theme,
+    widgets::FolderPickerRequestFn onBrowseFolder)
     : i18n_(i18n),
       fileSystem_(fileSystem),
       preferences_(preferences),
@@ -35,7 +36,8 @@ MainMenuView::MainMenuView(
       themeService_(themeService),
       pluginManager_(pluginManager),
       boxes_(boxes),
-      theme_(theme) {
+      theme_(theme),
+      onBrowseFolder_(std::move(onBrowseFolder)) {
     const auto home = core::platform::homeDirectory();
     if (!home.empty()) {
         newProjectDir_ = home.generic_string();
@@ -139,17 +141,29 @@ void MainMenuView::renderProjectsSection(WorkbenchState& state) {
     ImGui::Spacing();
     if (boxes_.beginSubBox("##MMOpenFolderBox")) {
         ImGui::TextColored(p.textMuted, "%s", i18n_.translate("topbar.workspace_root_label").c_str());
-        ImGui::SetNextItemWidth(-1.0f);
+        const float browseW = onBrowseFolder_ ? 94.0f : 0.0f;
+        ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - browseW - (onBrowseFolder_ ? 6.0f : 0.0f), 140.0f));
         const std::string wsHint = i18n_.translate("topbar.workspace_path_placeholder");
         bool submitOpen = ImGui::InputTextWithHint(
             "##MMOpenWsInput",
             wsHint.c_str(),
             &openWsPath_,
             ImGuiInputTextFlags_EnterReturnsTrue);
+        if (onBrowseFolder_) {
+            ImGui::SameLine(0.0f, 6.0f);
+            if (boxes_.boxButton(i18n_.translate("picker.browse") + "##MMBrowseWs", ImVec2(browseW, 22.0f))) {
+                onBrowseFolder_(
+                    openWsPath_,
+                    i18n_.translate("topbar.workspace_root_label"),
+                    [this](const std::filesystem::path& picked) {
+                        openWsPath_ = picked.generic_string();
+                    });
+            }
+        }
 
         ImGui::Spacing();
         ImGui::TextColored(p.textMuted, "%s", i18n_.translate("topbar.config_root_label").c_str());
-        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - browseW - (onBrowseFolder_ ? 6.0f : 0.0f), 140.0f));
         const std::string cfgHint = i18n_.translate("topbar.config_root_placeholder");
         if (ImGui::InputTextWithHint(
                 "##MMOpenCfgInput",
@@ -157,6 +171,28 @@ void MainMenuView::renderProjectsSection(WorkbenchState& state) {
                 &openProjectRoot_,
                 ImGuiInputTextFlags_EnterReturnsTrue)) {
             submitOpen = true;
+        }
+        if (onBrowseFolder_) {
+            ImGui::SameLine(0.0f, 6.0f);
+            if (boxes_.boxButton(i18n_.translate("picker.browse") + "##MMBrowseCfg", ImVec2(browseW, 22.0f))) {
+                std::filesystem::path start = openWsPath_;
+                if (!openProjectRoot_.empty()) {
+                    const std::filesystem::path cfgP(openProjectRoot_);
+                    start = cfgP.is_absolute() ? cfgP : (std::filesystem::path(openWsPath_) / cfgP);
+                }
+                onBrowseFolder_(
+                    start,
+                    i18n_.translate("topbar.config_root_label"),
+                    [this](const std::filesystem::path& picked) {
+                        std::error_code ec;
+                        const auto rel = std::filesystem::relative(picked, openWsPath_, ec);
+                        if (!ec && !rel.empty() && rel.generic_string().rfind("..", 0) != 0) {
+                            openProjectRoot_ = rel.generic_string();
+                        } else {
+                            openProjectRoot_ = picked.generic_string();
+                        }
+                    });
+            }
         }
 
         ImGui::Spacing();
@@ -267,8 +303,20 @@ void MainMenuView::renderNewProjectSection(WorkbenchState& state) {
 
         ImGui::Spacing();
         ImGui::TextColored(p.textMuted, "%s", i18n_.translate("main_menu.project_dir").c_str());
-        ImGui::SetNextItemWidth(-1.0f);
+        const float browseW = onBrowseFolder_ ? 94.0f : 0.0f;
+        ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - browseW - (onBrowseFolder_ ? 6.0f : 0.0f), 140.0f));
         ImGui::InputText("##MMNewDir", &newProjectDir_);
+        if (onBrowseFolder_) {
+            ImGui::SameLine(0.0f, 6.0f);
+            if (boxes_.boxButton(i18n_.translate("picker.browse") + "##MMBrowseNewDir", ImVec2(browseW, 22.0f))) {
+                onBrowseFolder_(
+                    newProjectDir_,
+                    i18n_.translate("main_menu.project_dir"),
+                    [this](const std::filesystem::path& picked) {
+                        newProjectDir_ = picked.generic_string();
+                    });
+            }
+        }
 
         ImGui::Spacing();
         ImGui::TextColored(p.textMuted, "%s", i18n_.translate("main_menu.build_system").c_str());

@@ -264,5 +264,18 @@
     "settings_saved": "Preferences saved",
     "active_badge": "ACTIVE",
     "missing_badge": "MISSING"
+  },
+  "picker": {
+    "browse": "Browse...",
+    "title": "SELECT FOLDER",
+    "hint": "Double-click a folder to enter",
+    "places": "PLACES",
+    "home": "Home",
+    "filter": "Filter folders...",
+    "hidden": "Hidden",
+    "empty": "No subfolders here.",
+    "selected": "Selected",
+    "select": "Select Folder",
+    "enter_folder": "Open Folder"
   }
 }

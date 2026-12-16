@@ -264,5 +264,18 @@
     "settings_saved": "Preferences enregistrees",
     "active_badge": "ACTIF",
     "missing_badge": "INTROUVABLE"
+  },
+  "picker": {
+    "browse": "Parcourir...",
+    "title": "CHOISIR UN DOSSIER",
+    "hint": "Double-cliquez sur un dossier pour l'ouvrir",
+    "places": "RACCOURCIS",
+    "home": "Accueil",
+    "filter": "Filtrer les dossiers...",
+    "hidden": "Caches",
+    "empty": "Aucun sous-dossier ici.",
+    "selected": "Selection",
+    "select": "Selectionner",
+    "enter_folder": "Entrer"
   }
 }

@@ -264,5 +264,18 @@
     "settings_saved": "Preferencias guardadas",
     "active_badge": "ACTIVO",
     "missing_badge": "NO EXISTE"
+  },
+  "picker": {
+    "browse": "Explorar...",
+    "title": "SELECCIONAR CARPETA",
+    "hint": "Doble clic en una carpeta para entrar",
+    "places": "ACCESO RAPIDO",
+    "home": "Inicio",
+    "filter": "Filtrar carpetas...",
+    "hidden": "Ocultos",
+    "empty": "No hay subcarpetas aqui.",
+    "selected": "Seleccion",
+    "select": "Seleccionar",
+    "enter_folder": "Entrar"
   }
 }

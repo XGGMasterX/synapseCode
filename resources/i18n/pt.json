@@ -264,5 +264,18 @@
     "settings_saved": "Preferencias salvas",
     "active_badge": "ATIVO",
     "missing_badge": "AUSENTE"
+  },
+  "picker": {
+    "browse": "Explorar...",
+    "title": "SELECIONAR PASTA",
+    "hint": "Duplo clique em uma pasta para abrir",
+    "places": "ATALHOS",
+    "home": "Inicio",
+    "filter": "Filtrar pastas...",
+    "hidden": "Ocultos",
+    "empty": "Nenhuma subpasta aqui.",
+    "selected": "Selecao",
+    "select": "Selecionar",
+    "enter_folder": "Abrir Pasta"
   }
 }

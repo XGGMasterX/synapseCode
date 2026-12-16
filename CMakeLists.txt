@@ -127,6 +127,7 @@ if(SYNAPSE_BUILD_GUI)
         src/ui/theme/ThemeEngine.cpp
         src/ui/widgets/BoxWidgets.cpp
         src/ui/widgets/CodeEditorWidget.cpp
+        src/ui/widgets/FolderPickerModal.cpp
         src/ui/layout/ResponsiveLayout.cpp
         src/ui/views/TopBarView.cpp
         src/ui/views/ActivityBarView.cpp

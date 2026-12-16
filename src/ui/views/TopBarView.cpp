@@ -13,7 +13,8 @@ TopBarView::TopBarView(
     core::plugins::PluginManager* pluginManager,
     const widgets::BoxWidgets& boxes,
     const theme::ThemeEngine& theme,
-    std::function<void(core::build::BuildAction)> onBuildRequested)
+    std::function<void(core::build::BuildAction)> onBuildRequested,
+    widgets::FolderPickerRequestFn onBrowseFolder)
     : i18n_(i18n),
       workspace_(workspace),
       editor_(editor),
@@ -21,7 +22,8 @@ TopBarView::TopBarView(
       pluginManager_(pluginManager),
       boxes_(boxes),
       theme_(theme),
-      onBuildRequested_(std::move(onBuildRequested)) {}
+      onBuildRequested_(std::move(onBuildRequested)),
+      onBrowseFolder_(std::move(onBrowseFolder)) {}
 
 void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
     if (!boxes_.beginBox("##TopBarBox", size, false, ImVec2(8.0f, 5.0f))) {
@@ -178,21 +180,38 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
                                      : workspace_.config().projectRoot;
         ImGui::OpenPopup("##OpenWorkspaceModal");
         openWorkspacePopupRequested_ = false;
+    } else if (state.reopenWorkspaceModal) {
+        ImGui::OpenPopup("##OpenWorkspaceModal");
+        state.reopenWorkspaceModal = false;
     }
 
     if (ImGui::BeginPopup("##OpenWorkspaceModal")) {
         ImGui::TextColored(p.textSecondary, "%s", i18n_.translate("topbar.workspace_root_label").c_str());
-        ImGui::SetNextItemWidth(380.0f);
+        ImGui::SetNextItemWidth(330.0f);
         const std::string wsHint = i18n_.translate("topbar.workspace_path_placeholder");
         bool submit = ImGui::InputTextWithHint(
             "##ModalWsPath",
             wsHint.c_str(),
             &state.workspaceInput,
             ImGuiInputTextFlags_EnterReturnsTrue);
+        if (onBrowseFolder_) {
+            ImGui::SameLine(0.0f, 6.0f);
+            if (boxes_.boxButton(i18n_.translate("picker.browse") + "##ModalBrowseWs", ImVec2(88.0f, 22.0f))) {
+                const std::filesystem::path start = state.workspaceInput;
+                ImGui::CloseCurrentPopup();
+                onBrowseFolder_(
+                    start,
+                    i18n_.translate("topbar.workspace_root_label"),
+                    [&state](const std::filesystem::path& picked) {
+                        state.workspaceInput = picked.generic_string();
+                        state.reopenWorkspaceModal = true;
+                    });
+            }
+        }
 
         ImGui::Spacing();
         ImGui::TextColored(p.textSecondary, "%s", i18n_.translate("topbar.config_root_label").c_str());
-        ImGui::SetNextItemWidth(380.0f);
+        ImGui::SetNextItemWidth(330.0f);
         const std::string cfgHint = i18n_.translate("topbar.config_root_placeholder");
         if (ImGui::InputTextWithHint(
                 "##ModalCfgPath",
@@ -200,6 +219,30 @@ void TopBarView::render(const ImVec2& size, WorkbenchState& state) {
                 &state.projectRootInput,
                 ImGuiInputTextFlags_EnterReturnsTrue)) {
             submit = true;
+        }
+        if (onBrowseFolder_) {
+            ImGui::SameLine(0.0f, 6.0f);
+            if (boxes_.boxButton(i18n_.translate("picker.browse") + "##ModalBrowseCfg", ImVec2(88.0f, 22.0f))) {
+                std::filesystem::path start = state.workspaceInput;
+                if (!state.projectRootInput.empty()) {
+                    const std::filesystem::path cfgP(state.projectRootInput);
+                    start = cfgP.is_absolute() ? cfgP : (std::filesystem::path(state.workspaceInput) / cfgP);
+                }
+                ImGui::CloseCurrentPopup();
+                onBrowseFolder_(
+                    start,
+                    i18n_.translate("topbar.config_root_label"),
+                    [&state](const std::filesystem::path& picked) {
+                        std::error_code ec;
+                        const auto rel = std::filesystem::relative(picked, state.workspaceInput, ec);
+                        if (!ec && !rel.empty() && rel.generic_string().rfind("..", 0) != 0) {
+                            state.projectRootInput = rel.generic_string();
+                        } else {
+                            state.projectRootInput = picked.generic_string();
+                        }
+                        state.reopenWorkspaceModal = true;
+                    });
+            }
         }
 
         ImGui::Spacing();

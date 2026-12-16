@@ -43,6 +43,7 @@
 #include "synapse/ui/views/ThemeSettingsView.hpp"
 #include "synapse/ui/views/TopBarView.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
+#include "synapse/ui/widgets/FolderPickerModal.hpp"
 
 #include <algorithm>
 #include <imgui.h>
@@ -206,6 +207,13 @@ int EditorApplication::run() {
         });
 
     widgets::BoxWidgets boxes(theme);
+    widgets::FolderPickerModal folderPicker(i18n, fileSystem, boxes, theme);
+    auto requestFolderPicker = [&](
+                                   const std::filesystem::path& startDir,
+                                   const std::string& title,
+                                   std::function<void(const std::filesystem::path&)> onSelected) {
+        folderPicker.open(startDir, title, std::move(onSelected));
+    };
     layout::ResponsiveLayout responsiveLayout;
 
     views::WorkbenchState state;
@@ -228,7 +236,8 @@ int EditorApplication::run() {
         &pluginManager,
         boxes,
         theme,
-        triggerBuild);
+        triggerBuild,
+        requestFolderPicker);
     views::ActivityBarView activityBarView(i18n, boxes);
     views::CodeEditorView codeEditorView(
         i18n,
@@ -314,7 +323,8 @@ int EditorApplication::run() {
         themeService,
         pluginManager,
         boxes,
-        theme);
+        theme,
+        requestFolderPicker);
 
     windowHost.runLoop([&]() {
         mainDispatcher.drain();
@@ -478,6 +488,7 @@ int EditorApplication::run() {
         ImGui::End();
 
         themeSettingsView.renderModal(state.showThemeSettings);
+        folderPicker.render();
 
         ImGui::PopStyleVar(2);
     }, &theme);

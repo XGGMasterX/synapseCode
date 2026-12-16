@@ -8,6 +8,7 @@
 #include "synapse/core/theme/IThemeService.hpp"
 #include "synapse/ui/views/TopBarView.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
+#include "synapse/ui/widgets/FolderPickerModal.hpp"
 
 #include <string>
 
@@ -23,7 +24,8 @@ public:
         core::theme::IThemeService& themeService,
         core::plugins::PluginManager& pluginManager,
         const widgets::BoxWidgets& boxes,
-        const theme::ThemeEngine& theme);
+        const theme::ThemeEngine& theme,
+        widgets::FolderPickerRequestFn onBrowseFolder = {});
 
     void render(const ImVec2& size, WorkbenchState& state);
 
@@ -46,6 +48,7 @@ private:
     core::plugins::PluginManager& pluginManager_;
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
+    widgets::FolderPickerRequestFn onBrowseFolder_;
 
     Section activeSection_{Section::Projects};
     std::string recentFilter_;

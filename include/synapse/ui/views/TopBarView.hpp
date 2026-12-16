@@ -7,6 +7,7 @@
 #include "synapse/core/project/WorkspaceService.hpp"
 #include "synapse/ui/layout/ResponsiveLayout.hpp"
 #include "synapse/ui/widgets/BoxWidgets.hpp"
+#include "synapse/ui/widgets/FolderPickerModal.hpp"
 
 #include <functional>
 #include <string>
@@ -26,6 +27,7 @@ struct WorkbenchState {
     bool showBottomPanel{false};
     bool showThemeSettings{false};
     bool showMainMenu{false};
+    bool reopenWorkspaceModal{false};
     SidebarSection leftSection{SidebarSection::Explorer};
     layout::CompactTab compactTab{layout::CompactTab::Editor};
     layout::Breakpoint breakpoint{layout::Breakpoint::Wide};
@@ -47,7 +49,8 @@ public:
         core::plugins::PluginManager* pluginManager,
         const widgets::BoxWidgets& boxes,
         const theme::ThemeEngine& theme,
-        std::function<void(core::build::BuildAction)> onBuildRequested = {});
+        std::function<void(core::build::BuildAction)> onBuildRequested = {},
+        widgets::FolderPickerRequestFn onBrowseFolder = {});
 
     void render(const ImVec2& size, WorkbenchState& state);
 
@@ -60,6 +63,7 @@ private:
     const widgets::BoxWidgets& boxes_;
     const theme::ThemeEngine& theme_;
     std::function<void(core::build::BuildAction)> onBuildRequested_;
+    widgets::FolderPickerRequestFn onBrowseFolder_;
     bool openWorkspacePopupRequested_{false};
 };
 
